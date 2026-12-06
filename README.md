@@ -2,6 +2,36 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
+## Second-pass tile stitching
+
+After grid stitching, open **Layers → Tile seams and mosaic versions**. Choose
+the layer and **Start flagged seams**, or select a manifest edge by its
+zero-based index. **Measure / resume** saves each seam separately. A stopped
+run can be resumed after reopening the project. **Solve and validate** fits a
+single arrangement for the whole grid. **Compare before / after** overlays
+the two original tiles in red and cyan at a held-out location. **Save new
+layer** writes a separate BigTIFF and its placement/provenance manifest.
+
+The second pass searches nine bands along an overlap. Six fit bands and three
+check bands are kept separate. The previously fitted positions and, where
+available and substantially different, acquisition-stage positions seed the
+search. Distinct textured patches vote on a subpixel translation. The new manifest
+retains diagnostics and flags for unresolved seams. A correction classified as
+improved must reduce the median independent position error by at least 0.5 px
+after the global fit and satisfy the correlation and held-out agreement
+checks. Changes to previously trusted relative placements are capped at 2 px.
+These diagnostics measure image registration. Individual contours and
+electrical continuity need their own review. Refined versions use bilinear
+sampling for fractional tile translations and keep the original images intact.
+
+MCP supports the same workflow through `import_tile_grid`,
+`start_seam_refinement`, `advance_seam_refinement`, `solve_stitch_layout`,
+`list_stitch_runs`, `list_stitch_seams`, `compare_stitch_seam`, and
+`publish_stitch_version`. Job mutations take the latest expected revision.
+Import and publication return when the files are complete. Allow a longer
+client timeout for multi-gigabyte mosaics. All source and output paths are
+local to the machine running the stdio server.
+
 ## Stack anchors and standard-cell library
 
 Open **Layers → Layer stack and cell library**. Choose a reference layer and

@@ -69,6 +69,31 @@ def stitch_tile_grid(paths,output,max_pixels=25_000_000_000,align=True,overlap=N
                       max(y+th for x,y in positions.values())]
         if plan["size"][0]*plan["size"][1]>max_pixels:
             raise ValueError("Registered mosaic exceeds output pixel limit")
+    write_grid_image(plan,positions,output,progress,800 if align else 0)
+    result={"method":(("fei_stage_image_refined_bigtiff" if any(e.get("selection")=="image_refined" for e in edges)
+                       else "fei_stage_metadata_bigtiff") if any(e.get("position_hint")=="fei_xml_34683" for e in edges)
+                      else "overlap_tile_grid_bigtiff") if align else "filename_tile_grid_bigtiff",
+            "review_required_edges":sum(bool(e.get("review_required")) for e in edges),
+            "metadata_only_edges":sum(e.get("selection","").startswith("metadata_only") for e in edges),
+            "overlap_policy":"later_row_column_source_wins",
+            "registration_edges":edges,
+            "requested_overlap_percent":list(overlap) if overlap is not None else None,
+            "electrically_verified":False,
+            "row_direction":"increasing_down","column_direction":"increasing_right",
+            "bounds":plan["bounds"],"tile_size":list(plan["tile_size"]),
+            "size":plan["size"],"missing_tiles":[list(rc) for rc in plan["missing"]],
+            "sources":[{"row":row,"column":col,"path":str(path),
+                        "position":list(positions[(row,col)])}
+                       for (row,col),path in sorted(plan["tiles"].items())],
+            "output":str(Path(output).resolve())}
+    Path(output).resolve().with_suffix(".sources.json").write_text(
+        json.dumps(result,indent=2),encoding="utf-8")
+    return result
+
+
+def write_grid_image(plan,positions,output,progress=None,progress_start=0):
+    """Render integer or subpixel tile origins in bounded memory, in manifest order."""
+    tw,th=plan["tile_size"]
     target=Path(output).resolve()
     target.parent.mkdir(parents=True,exist_ok=True)
     temp=target.with_name(target.stem+".partial"+target.suffix)
@@ -90,10 +115,15 @@ def stitch_tile_grid(paths,output,max_pixels=25_000_000_000,align=True,overlap=N
         for number,((row,col),path) in enumerate(sorted(plan["tiles"].items()),1):
             with Image.open(path) as im:
                 tile=np.asarray(im.convert(plan["mode"]))
-            x,y=positions[(row,col)]
+            fx,fy=positions[(row,col)]
+            x,y=round(fx),round(fy)
+            if abs(fx-x)>1e-6 or abs(fy-y)>1e-6:
+                import cv2
+                shift=np.float64([[1,0,fx-x],[0,1,fy-y]])
+                tile=cv2.warpAffine(tile,shift,(tw,th),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
             canvas[y:y+th,x:x+tw]=tile
             if progress:
-                base=800 if align else 0
+                base=progress_start
                 progress(base+int((1000-base)*number/len(plan["tiles"])),1000,
                          f"Writing tile {number}")
         canvas.flush()
@@ -101,25 +131,6 @@ def stitch_tile_grid(paths,output,max_pixels=25_000_000_000,align=True,overlap=N
         canvas._mmap.close()
         canvas=None
         temp.replace(target)
-        result={"method":(("fei_stage_image_refined_bigtiff" if any(e.get("selection")=="image_refined" for e in edges)
-                           else "fei_stage_metadata_bigtiff") if any(e.get("position_hint")=="fei_xml_34683" for e in edges)
-                          else "overlap_tile_grid_bigtiff") if align else "filename_tile_grid_bigtiff",
-                "review_required_edges":sum(bool(e.get("review_required")) for e in edges),
-                "metadata_only_edges":sum(e.get("selection","").startswith("metadata_only") for e in edges),
-                "overlap_policy":"later_row_column_source_wins",
-                "registration_edges":edges,
-                "requested_overlap_percent":list(overlap) if overlap is not None else None,
-                "electrically_verified":False,
-                "row_direction":"increasing_down","column_direction":"increasing_right",
-                "bounds":plan["bounds"],"tile_size":list(plan["tile_size"]),
-                "size":plan["size"],"missing_tiles":[list(rc) for rc in plan["missing"]],
-                "sources":[{"row":row,"column":col,"path":str(path),
-                            "position":list(positions[(row,col)])}
-                           for (row,col),path in sorted(plan["tiles"].items())],
-                "output":str(target)}
-        target.with_suffix(".sources.json").write_text(
-            json.dumps(result,indent=2),encoding="utf-8")
-        return result
     finally:
         if canvas is not None:
             canvas._mmap.close()

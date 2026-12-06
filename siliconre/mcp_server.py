@@ -569,7 +569,9 @@ def propose_local_translation(base_layer: str, overlay_layer: str, roi: list[flo
 
 
 from stack_tools import register as register_stack_tools
+from stitch_tools import register as register_stitch_tools
 register_stack_tools(server, PROJECT, visual_connect, connect, _image_result)
+register_stitch_tools(server, PROJECT, visual_connect, connect, _image_result)
 
 
 if __name__ == "__main__":

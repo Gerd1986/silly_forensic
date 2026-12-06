@@ -7,9 +7,9 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.13.0)'
+        description: 'Release tag (e.g. v1.13.1)'
         type: string
-        default: 'v1.13.0'
+        default: 'v1.13.1'
   push:
     branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library]
     paths:
@@ -62,18 +62,19 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.13.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.13.1' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.13.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.13.1' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.13.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.13.1' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE v1.13.0 preview.
+          SiliconRE v1.13.1 preview.
+          - Independent seam windows, held-out tests and versioned BigTIFF output in GUI and MCP
           - Tile-local fit/check landmarks and registered multilayer previews
           - Masked standard-cell templates, mirrored chip searches and visual pin review
           - Shared GUI/MCP revisions, persistent scan progress and guarded netlist promotion

@@ -35,6 +35,7 @@ from stitching import stitch_images
 from tile_grid import stitch_tile_grid, plan_tile_grid, parse_tile
 from analysis_ui import AnalysisDock
 from stack_ui import StackDialog
+from stitch_ui import StitchDialog
 
 def mouse_tool_icon(kind):
     """Native vector icons, independent of theme or external icon files."""
@@ -220,7 +221,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.13.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.13.1 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         self.current_layer = None
@@ -242,6 +243,7 @@ class MainWindow(QMainWindow):
         self.research = AnalysisDock(self)
         actions = [
             ("Layer stack and cell library", self.open_stack_library),
+            ("Tile seams and mosaic versions", self.open_seam_review),
             ("New project", self.new_project),
             ("Open project", self.open_project),
             ("Stitch selected SEM images", self.import_images),
@@ -285,7 +287,7 @@ class MainWindow(QMainWindow):
         ]
         groups = {
             "Project": {"New project", "Open project"},
-            "Layers": {"Layer stack and cell library", "Stitch selected SEM images", "Stitch SEM image folder", "Overlay layer",
+            "Layers": {"Tile seams and mosaic versions", "Layer stack and cell library", "Stitch selected SEM images", "Stitch SEM image folder", "Overlay layer",
                        "Manual overlay correction...", "Move overlay", "Auto-align overlay", "Build TIFF pyramid"},
             "Annotations": {"Mark point", "Clear all annotations..."},
             "Traces": {"Detect trace paths", "Legacy rectangle candidates", "Accept selected", "Reject selected",
@@ -339,6 +341,14 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Layer stack", "Open a project and select an image layer first")
             return
         dialog = StackDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def open_seam_review(self):
+        if not self.project or not self.current_layer:
+            QMessageBox.information(self, "Tile seams", "Open a project and select a mosaic layer first")
+            return
+        dialog = StitchDialog(self)
         dialog.exec()
         dialog.deleteLater()
 
