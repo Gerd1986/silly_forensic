@@ -2,6 +2,52 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
+## Stack anchors and standard-cell library
+
+Open **Layers → Layer stack and cell library**. Choose a reference layer and
+select the layers to preview on its grid. Each layer has its own opacity
+slider. **Stack settings** selects similarity (two or more fit pairs) or
+affine (three non-collinear fit pairs), and optional X/Y calibration in
+µm per reference pixel. A suitable original FEI tile can supply that calibration.
+
+1. **Add anchor** opens two independent source views. Pick the same landmark
+   on both layers, label it and choose **fit** or **check**. Save additional
+   check landmarks away from the fit pairs. Select an anchor and use **Go to /
+   edit both endpoints** to inspect or disable it. Grid mosaics retain the
+   source tile and within-tile position across changes to the stitching.
+   The stack composes the shortest available fitted path to the reference.
+   Existing pair alignments support older projects. Regional research fits
+   keep their original, bounded scope. Preview metadata lists each path
+   and the measured check errors nearest the requested crop.
+2. Zoom to a cell in the main viewer. **Draw cell and pins** lets you click
+   two corners in the registered view, place named pins on individual layers
+   and exclude external routing by drawing mask rectangles. The native
+   template is 4–512 pixels per side. Use a neutral name for an unknown cell.
+   A typed template requires its expected pins and a function evidence note.
+3. **Search visible area** or **Search whole layer** checks the original,
+   both mirrored and 180° orientations with equal-weight, masked per-layer
+   normalized correlation. The template's own footprint is excluded.
+   Each tile commits its matches and progress together. Pause, close or reopen
+   the project and resume the saved search. A changed input image, template
+   or transform invalidates the search. **Compare layers / review pins**
+   displays both patches and projected pins. Confirmed typed instances can
+   optionally be linked to accepted trace IDs for the existing logic analysis.
+   Correlation ranks image motifs; electrical identification requires
+   independent evidence.
+
+The local stdio MCP server uses the same database and coordinate convention
+(original reference pixel edges, X right, Y down). Start with
+`get_project_state`. Use `configure_stack`, `upsert_stack_anchor`,
+`get_stack_anchor_detail` and `preview_stack` for alignment. Then call
+`save_cell_template`, `find_cell_instances` and `advance_cell_search`;
+pass the returned revision on each step. A batch advances up to 16 tiles.
+`list_cell_instances` paginates results, `get_cell_comparison` returns the
+oriented template and matching image for every layer, and
+`review_cell_instance` saves a guarded review. GUI **Refresh from project**
+reloads changes from other clients. Search, template and review writes use
+SQLite transactions. Install both updated portable executables and restart
+the MCP client connection to discover the new tools.
+
 ## MCP global alignment writes
 
 Alongside the shared research tools for points, actual trace paths, contacts,
