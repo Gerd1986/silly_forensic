@@ -30,25 +30,33 @@ def region_geometry(x, y, width, height, max_side):
     return max(1, math.ceil(width/factor)), max(1, math.ceil(height/factor))
 
 
-def _source_preview(path, bounds, step):
+def _source_preview(path, bounds, step, native=False):
     x0, y0, x1, y1 = bounds
     reader = _mapped_reader(path)
     if reader is not None:
         try:
-            result = _mapped_preview(reader.data[y0:y1, x0:x1], step)
+            result = _mapped_preview(reader.data[y0:y1, x0:x1], step, native=native)
         finally:
             reader.close()
     else:
         with Image.open(path) as source:
             if source.width*source.height > MAX_DECODE_PIXELS:
                 raise ValueError("Large-image screening requires an uncompressed memory-mappable TIFF")
-            cropped = ImageOps.grayscale(source.crop(bounds))
-            result = _mapped_preview(np.asarray(cropped), step)
+            if source.mode in ("I;16","I;16B","I;16L","I","F") or native:
+                try:
+                    from .intensity import read_native_roi
+                except ImportError:
+                    from intensity import read_native_roi
+                data,_=read_native_roi(path,(x0,y0,x1-x0,y1-y0),max_pixels=MAX_DECODE_PIXELS)
+                result=_mapped_preview(data,step,native=native)
+            else:
+                cropped = ImageOps.grayscale(source.crop(bounds))
+                result = _mapped_preview(np.asarray(cropped), step)
     return result
 
 
-def render_region(path, rectangle, max_side=1024, matrix=None):
-    """Return uint8 image, coverage mask and metadata; matrix maps source -> frame."""
+def render_region(path, rectangle, max_side=1024, matrix=None, native=False):
+    """Return display uint8 or native-scale float32, coverage mask and metadata."""
     x, y, width, height = rectangle
     ow, oh = region_geometry(x, y, width, height, max_side)
     matrix = np.eye(3) if matrix is None else np.asarray(matrix, dtype=float)
@@ -61,7 +69,7 @@ def render_region(path, rectangle, max_side=1024, matrix=None):
     sx = inverse[0, 0]*xx[None, :] + inverse[0, 1]*yy[:, None] + inverse[0, 2]
     sy = inverse[1, 0]*xx[None, :] + inverse[1, 1]*yy[:, None] + inverse[1, 2]
     valid = (sx >= 0) & (sx < sw) & (sy >= 0) & (sy < sh)
-    result = np.zeros((oh, ow), dtype=np.uint8)
+    result = np.zeros((oh, ow), dtype=np.float32 if native else np.uint8)
     meta = {"rectangle": {"x": x, "y": y, "width": width, "height": height},
             "output_size": [ow, oh], "source_size": [sw, sh],
             "source_to_frame": matrix.tolist(),
@@ -78,14 +86,14 @@ def render_region(path, rectangle, max_side=1024, matrix=None):
     while (math.ceil((x1-x0)/step)*math.ceil((y1-y0)/step) > MAX_SOURCE_PREVIEW_PIXELS or
            max(math.ceil((x1-x0)/step), math.ceil((y1-y0)/step)) > 8192):
         step += max(1, step//4)
-    preview = _source_preview(path, (x0, y0, x1, y1), step)
+    preview = _source_preview(path, (x0, y0, x1, y1), step, native=native)
     def centers(start, end):
         starts = np.arange(start, end, step, dtype=float)
         return starts + np.minimum(step, end-starts)/2
     cols = np.interp(sx, centers(x0, x1), np.arange(preview.shape[1])).astype(np.float32)
     rows = np.interp(sy, centers(y0, y1), np.arange(preview.shape[0])).astype(np.float32)
     sampled = cv2.remap(preview, cols, rows, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    result[valid] = np.clip(np.rint(sampled[valid]), 0, 255).astype(np.uint8)
+    result[valid] = sampled[valid] if native else np.clip(np.rint(sampled[valid]), 0, 255).astype(np.uint8)
     meta["source_sampling_step"] = step
     return result, valid, meta
 

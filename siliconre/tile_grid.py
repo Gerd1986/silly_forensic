@@ -9,15 +9,31 @@ from PIL import Image
 try:
     from .batch_import import EXTENSIONS
     from .grid_registration import register_grid
+    from .intensity import read_native_roi
 except ImportError:
     from batch_import import EXTENSIONS
     from grid_registration import register_grid
+    from intensity import read_native_roi
 
 PATTERN=re.compile(r"^tile_(\d+)-(\d+)(?:[-_.]|$)",re.IGNORECASE)
 
 def parse_tile(path):
     match=PATTERN.match(Path(path).stem)
     return (int(match.group(1)),int(match.group(2))) if match else None
+
+def tile_mode(path, im):
+    if Path(path).suffix.lower() in (".tif", ".tiff"):
+        with tifffile.TiffFile(path) as tif:
+            page=tif.pages[0]
+            if page.bitspersample > 8:
+                if page.dtype.kind=="u" and page.bitspersample==16 and page.samplesperpixel==1:
+                    return "I;16"
+                raise ValueError("High-depth grid stitching currently supports uint16 grayscale only")
+    if im.mode in ("I;16","I;16B","I;16L") or (im.mode=="I" and im.format=="PNG"):
+        return "I;16"
+    if im.mode in ("I","F"):
+        raise ValueError("Unsupported high-depth tile type")
+    return "L" if im.mode in ("1","L") else "RGB"
 
 def plan_tile_grid(paths,max_pixels=25_000_000_000):
     mapping={}
@@ -35,9 +51,11 @@ def plan_tile_grid(paths,max_pixels=25_000_000_000):
         with Image.open(path) as im:
             if dimensions is None:
                 dimensions=im.size
-                mode="L" if im.mode in ("1","L","I;16","I") else "RGB"
+                mode=tile_mode(path,im)
             elif im.size!=dimensions:
                 raise ValueError(f"Different tile dimensions: {path.name}")
+            elif (tile_mode(path,im)=="I;16") != (mode=="I;16"):
+                raise ValueError("Do not mix 8-bit and 16-bit tiles in one mosaic")
         mapping[position]=path
     if not mapping:
         raise ValueError("No tiles selected")
@@ -76,6 +94,7 @@ def stitch_tile_grid(paths,output,max_pixels=25_000_000_000,align=True,overlap=N
             "review_required_edges":sum(bool(e.get("review_required")) for e in edges),
             "metadata_only_edges":sum(e.get("selection","").startswith("metadata_only") for e in edges),
             "overlap_policy":"later_row_column_source_wins",
+            "output_bits":16 if plan["mode"]=="I;16" else 8,
             "registration_edges":edges,
             "requested_overlap_percent":list(overlap) if overlap is not None else None,
             "electrically_verified":False,
@@ -99,22 +118,26 @@ def write_grid_image(plan,positions,output,progress=None,progress_start=0):
     temp=target.with_name(target.stem+".partial"+target.suffix)
     if target in plan["tiles"].values() or temp in plan["tiles"].values():
         raise ValueError("Output must not overwrite a source tile")
-    channels=1 if plan["mode"]=="L" else 3
+    channels=1 if plan["mode"] in ("L","I;16") else 3
+    dtype=np.uint16 if plan["mode"]=="I;16" else np.uint8
     shape=(plan["size"][1],plan["size"][0]) if channels==1 else (
         plan["size"][1],plan["size"][0],3)
-    output_bytes=int(np.prod(shape,dtype=np.int64))
+    output_bytes=int(np.prod(shape,dtype=np.int64))*np.dtype(dtype).itemsize
     if shutil.disk_usage(target.parent).free < output_bytes+100_000_000:
         raise ValueError(f"Not enough free disk space ({output_bytes/1e9:.2f} GB needed)")
     canvas=None
     try:
-        canvas=tifffile.memmap(temp,shape=shape,dtype=np.uint8,bigtiff=True,
+        canvas=tifffile.memmap(temp,shape=shape,dtype=dtype,bigtiff=True,
                               photometric="minisblack" if channels==1 else "rgb")
         # Fill by stripes to avoid allocating a giant temporary array.
         for y in range(0,shape[0],256):
-            canvas[y:min(y+256,shape[0])]=127
+            canvas[y:min(y+256,shape[0])]=32768 if dtype==np.uint16 else 127
         for number,((row,col),path) in enumerate(sorted(plan["tiles"].items()),1):
-            with Image.open(path) as im:
-                tile=np.asarray(im.convert(plan["mode"]))
+            if dtype==np.uint16:
+                tile,_=read_native_roi(path,(0,0,tw,th),max_pixels=24_000_000)
+            else:
+                with Image.open(path) as im:
+                    tile=np.asarray(im.convert(plan["mode"]))
             fx,fy=positions[(row,col)]
             x,y=round(fx),round(fy)
             if abs(fx-x)>1e-6 or abs(fy-y)>1e-6:

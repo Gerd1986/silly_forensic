@@ -3,6 +3,7 @@ import math
 from collections import OrderedDict
 from pathlib import Path
 from PIL import Image, ImageOps
+import numpy as np
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem
@@ -51,7 +52,14 @@ class TiledImage(QGraphicsItem):
         if self.bigreader:
             self.levels = [(index, (w, h)) for index, (_, w, h) in enumerate(self.bigreader.levels)]
         self.cache = OrderedDict()
+        self.display_settings = None
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption, True)
+
+    def set_intensity_display(self, settings=None):
+        """One fixed window across all tiles, never a per-tile auto stretch."""
+        self.display_settings = dict(settings) if settings is not None else None
+        self.cache.clear()
+        self.update()
 
     def boundingRect(self):
         return QRectF(0, 0, self.width, self.height)
@@ -72,8 +80,8 @@ class TiledImage(QGraphicsItem):
             return self.cache[key]
         x, y = col*TILE, row*TILE
         if self.vips or self.bigreader:
-            raw, width, height, channels = (self.bigreader.crop(frame,x,y,TILE,TILE)
-                                           if self.bigreader else self.vips.crop(frame,x,y,TILE,TILE))
+            raw, width, height, channels = (self.bigreader.crop(frame,x,y,TILE,TILE,self.display_settings)
+                                           if self.bigreader else self.vips.crop(frame,x,y,TILE,TILE,self.display_settings))
             if channels not in (3,4) or len(raw) != width*height*channels:
                 raise ValueError("Invalid display tile buffer dimensions")
             fmt = QImage.Format.Format_RGBA8888 if channels == 4 else QImage.Format.Format_RGB888
@@ -85,7 +93,21 @@ class TiledImage(QGraphicsItem):
         self.source.seek(frame)
         w, h = self.source.size
         im = self.source.crop((x, y, min(x+TILE, w), min(y+TILE, h)))
-        if im.mode not in ("RGB", "RGBA"):
+        if self.display_settings is not None or im.mode in ("I;16","I;16B","I;16L","I"):
+            try:
+                from .intensity import window
+            except ImportError:
+                from intensity import window
+            if im.mode in ("I;16","I;16B","I;16L","I"):
+                data=np.asarray(im)
+                if data.min()<0 or data.max()>65535:
+                    raise ValueError("Unsupported native pixel range")
+                data=data.astype(np.uint16)
+            else:
+                data=np.asarray(ImageOps.grayscale(im),dtype=np.uint8)
+            display,_=window(data,**(self.display_settings or {}))
+            im=Image.fromarray(display).convert("RGB")
+        elif im.mode not in ("RGB", "RGBA"):
             im = ImageOps.autocontrast(im.convert("L")).convert("RGB")
         else:
             im = im.convert("RGBA" if im.mode == "RGBA" else "RGB")

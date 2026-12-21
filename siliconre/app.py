@@ -221,7 +221,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.13.1 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.14.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         self.current_layer = None
@@ -283,6 +283,7 @@ class MainWindow(QMainWindow):
             ("Annotate logic cell", self.annotate_logic),
             ("Analyze sequential logic", self.analyze_logic),
             ("Research evidence", lambda: self.research.show()),
+            ("Native intensity analysis...", self.open_intensity_analysis),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
@@ -296,7 +297,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence"},
+            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -335,6 +336,21 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_intensity_analysis(self):
+        if not self.current_layer or self.viewer.pix is None:
+            QMessageBox.information(self, "Layer required", "Select an image layer first.")
+            return
+        from intensity_ui import IntensityDialog
+        item = self.viewer.pix
+        center = self.viewer.mapToScene(self.viewer.viewport().rect().center())
+        w,h=min(1024,item.width),min(1024,item.height)
+        x=max(0,min(item.width-w,round(center.x()-w/2)))
+        y=max(0,min(item.height-h,round(center.y()-h/2)))
+        try:
+            IntensityDialog(self,item.filename,self.current_layer,(x,y,w,h)).exec()
+        except (ValueError,OSError) as exc:
+            QMessageBox.warning(self,"Native intensity analysis",str(exc))
 
     def open_stack_library(self):
         if not self.project or not self.current_layer:

@@ -316,7 +316,11 @@ class AnalysisDock(QDockWidget):
             if item.data(0)=='research':scene.removeItem(item)
         colors=dict(candidate='#ffbd57',confirmed='#60e0b0',rejected='#f17b85')
         for r in records:
-            pen=QPen(QColor(colors[r['status']]),2);pen.setCosmetic(True)
+            color=colors[r['status']]
+            provenance=r.get('provenance',{})
+            if r['status']=='candidate' and provenance.get('method')=='native_intensity_review':
+                color={'well':'#65a8ff','active':'#86e29c','gate':'#df9bff'}.get(provenance.get('structure'),color)
+            pen=QPen(QColor(color),2);pen.setCosmetic(True)
             if r['status']!='confirmed':pen.setStyle(Qt.PenStyle.DashLine)
             geometries=r.get('geometry',[])
             if r['type']=='alignment' and r['base_layer']==self.window.current_layer:

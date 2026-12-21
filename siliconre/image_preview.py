@@ -33,7 +33,7 @@ def image_size(path):
     except Image.DecompressionBombError as exc:
         raise ValueError("Large-image alignment requires an uncompressed memory-mappable TIFF") from exc
 
-def _mapped_preview(data,step):
+def _mapped_preview(data,step,native=False):
     """Box-average in source row bands; never materialize the full image."""
     h,w=data.shape[:2]
     out_h=(h+step-1)//step
@@ -52,7 +52,7 @@ def _mapped_preview(data,step):
         if channels>1:
             counts=counts[:,None]
         result[row]=sums/counts
-    if data.dtype==np.uint16:
+    if data.dtype.itemsize==2 and not native:
         result/=256.0
     if channels>1:
         result=result @ np.array([.299,.587,.114],dtype=np.float32)
@@ -72,6 +72,17 @@ def _cached_preview(path,size_bytes,mtime_ns,step,max_side):
             original=image.size
             if original[0]*original[1]>MAX_DECODE_PIXELS:
                 raise ValueError("Large-image alignment requires an uncompressed memory-mappable TIFF")
+            if image.mode in ("I;16","I;16B","I;16L","I","F"):
+                try:
+                    from .intensity import read_native_roi
+                except ImportError:
+                    from intensity import read_native_roi
+                raw,_=read_native_roi(path,(0,0,*original),max_pixels=MAX_DECODE_PIXELS)
+                result=_mapped_preview(raw,step)
+                if max(result.shape)>max_side:
+                    raise ValueError("Preview exceeds its allocation limit")
+                result.setflags(write=False)
+                return result,original
             gray=ImageOps.grayscale(image)
             shape=((original[0]+step-1)//step,(original[1]+step-1)//step)
             result=np.array(gray.resize(shape,Image.Resampling.BOX),dtype=np.float32)
