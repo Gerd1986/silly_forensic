@@ -23,14 +23,26 @@ from logic_analysis import analyze_sequential
 import analysis_store as research
 import global_alignment_edit as global_edit
 
-server = FastMCP("SiliconRE")
-PROJECT = Path(os.environ.get("SILICONRE_PROJECT", ".")).resolve()
+from project_session import ProjectSession
+
+PROJECT = ProjectSession()
+
+
+class ProjectMCP(FastMCP):
+    async def call_tool(self, name, arguments):
+        # The path proxy resolves to an immutable ContextVar snapshot for the
+        # whole MCP operation, including calls that release a database early.
+        with PROJECT.pin():
+            return await super().call_tool(name, arguments)
+
+
+server = ProjectMCP("SiliconRE")
 
 @contextmanager
 def connect():
     db = PROJECT / "project.sqlite3"
     if not db.is_file():
-        raise FileNotFoundError("Set SILICONRE_PROJECT to an existing SiliconRE project")
+        raise FileNotFoundError("Open a project or call create_project first")
     with closing(sqlite3.connect(str(db))) as connection:
         with connection:
             yield connection
@@ -144,7 +156,7 @@ def visual_connect():
     """Image tools never create or migrate project metadata."""
     path = PROJECT / "project.sqlite3"
     if not path.is_file():
-        raise FileNotFoundError("Set SILICONRE_PROJECT to an existing SiliconRE project")
+        raise FileNotFoundError("Open a project or call create_project first")
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
         yield db
@@ -571,9 +583,13 @@ def propose_local_translation(base_layer: str, overlay_layer: str, roi: list[flo
 from stack_tools import register as register_stack_tools
 from stitch_tools import register as register_stitch_tools
 from intensity_tools import register as register_intensity_tools
+from project_tools import register as register_project_tools
+from stitch_jobs import register as register_stitch_jobs
 register_stack_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_stitch_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_intensity_tools(server, PROJECT, visual_connect, connect, _image_result)
+register_project_tools(server, PROJECT)
+register_stitch_jobs(server, PROJECT)
 
 
 if __name__ == "__main__":
