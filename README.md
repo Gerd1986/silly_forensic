@@ -2,6 +2,44 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
+## MCP project lifecycle and background stitching (v1.15.0)
+
+The stdio server can now start without an existing project. Check
+`get_active_project()` first; it reports the active path, layer names, server
+version and allowed project/source roots. Then use `create_project(name,
+parent="", activate=true)`, `open_project(path)` and `list_projects(root,
+offset,limit)`. Create always requires a fresh directory, and initializes
+the same SQLite schema as the desktop GUI. Open validates the database
+read-only. A running tool pins its original project even if another project
+is selected during the call.
+
+Default project root: `~/Documents/SiliconRE`. Override with
+`SILICONRE_PROJECT_ROOTS` (path-list, semicolon on Windows). The default
+source root includes `~/Downloads/bildlayer` and permitted project roots;
+set `SILICONRE_SOURCE_ROOTS` for a narrower or redirected source location.
+The legacy `SILICONRE_PROJECT` existing-project setting still works unless
+explicit project roots disallow it. With no explicit startup project the
+last chosen project is remembered under the default root. The GUI has its
+own active-project selection; open or refresh the project there after MCP edits.
+
+Use `inspect_image_folder(folder,offset,limit)` to check original file counts,
+tile naming, duplicate positions and paginated native metadata before importing.
+
+For long imports, queue `start_stitch_job(folder,layer_name,overlap_percent)`,
+then poll `get_stitch_progress(job_id)`. Queue up to 32 jobs; the single worker
+preserves the captured project and native mosaic dtype. The synchronous
+`import_tile_grid` remains available, and both endpoints validate source roots.
+`list_stitch_jobs` shows session jobs and `cancel_stitch_job(job_id)` requests
+cooperative cancellation; late completion can win a cancellation race.
+Jobs are session-local and must keep the MCP server running; published layers
+persist across restart, but interrupted work is not automatically resumed.
+Force-killing the server may leave unpublished staging files.
+
+The project/source root checks are operation guards, not an OS sandbox.
+Use only trusted project databases. Local stdio alone is not a ChatGPT
+connection. Set up an authorized MCP client or secure tunnel separately.
+See `docs/MCP-Setup-DE.txt` for Windows reinstallation steps.
+
 ## Native intensity analysis (8/16-bit)
 
 Start a fresh project from original acquisition tiles rather than an older 8-bit

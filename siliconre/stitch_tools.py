@@ -13,6 +13,10 @@ def register(server, project, read, write, image_result):
         folder: str, layer_name: str, overlap_percent: list[float] | None = None
     ) -> dict:
         """Stitch a local folder of Tile_ROW-COL images into a new BigTIFF layer. Optional horizontal/vertical overlap percentages."""
+        # Legacy synchronous endpoint shares the configured source-root checks.
+        if hasattr(project,"source_files"):
+            folder,_=project.source_files(folder)
+            folder=str(folder)
         with write() as db:
             return runs.import_folder(db, project, folder, layer_name, overlap_percent)
 

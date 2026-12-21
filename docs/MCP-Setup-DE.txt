@@ -1,0 +1,64 @@
+SiliconRE / SiliconRE-MCP v1.15.0 (Windows x64)
+================================================
+
+Installation / Update
+---------------------
+1. Beende SiliconRE und beende bzw. trenne die alte MCP-Server-Instanz
+   in deinem MCP-Client.
+2. Entpacke die ZIP vollständig in einen NEUEN Ordner. Der Ordner _internal
+   muss neben der jeweiligen EXE bleiben. Python ist nicht erforderlich.
+3. Konfiguriere im lokalen MCP-Client den vollständigen Pfad zur neuen
+   SiliconRE-MCP\SiliconRE-MCP.exe (stdio, keine Argumente erforderlich).
+   Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
+4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
+   ohne vorhandenes Projekt starten soll. Der Client muss die neue
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.15.0.
+5. Die GUI SiliconRE.exe öffnet neue / vorhandene Projekte über Open project.
+
+Standardpfade ohne Konfiguration
+-------------------------------
+Projektbasis: %USERPROFILE%\Documents\SiliconRE
+Originalbilder: %USERPROFILE%\Downloads\bildlayer
+Bei abweichenden Pfaden im MCP-Client die Umgebungsvariablen setzen:
+  SILICONRE_PROJECT_ROOTS=C:\Users\DeinName\Documents\SiliconRE
+  SILICONRE_SOURCE_ROOTS=C:\Users\DeinName\Downloads\bildlayer
+Mehrere erlaubte Pfade mit Semikolon trennen (Windows).
+SILICONRE_PROJECT optional: bestehender Projektordner beim Start.
+Ohne SILICONRE_PROJECT speichert der Server das zuletzt gewählte Projekt
+in der Projektbasis. Ein fehlendes Projekt ist kein Startfehler.
+
+Neue MCP-Funktionen
+-------------------
+get_active_project()
+list_projects(root="", offset=0, limit=100)
+create_project(name="SiFo_ATtiny10_Native", parent="", activate=true)
+open_project(path="SiFo_ATtiny10_Native")
+inspect_image_folder(folder="M1", offset=0, limit=100)
+start_stitch_job(folder="M1", layer_name="M1")
+get_stitch_progress(job_id="...")  -> queued/running/completed/failed/cancelled
+list_stitch_jobs(limit=50)
+cancel_stitch_job(job_id="...")
+
+Für die vier Layer M1, M2, M3, Poly zuerst inspect_image_folder,
+dann je einen start_stitch_job. Die Jobs werden nacheinander bearbeitet.
+Abfragen laufen parallel zum Worker. Job-IDs gelten für die laufende
+MCP-Server-Instanz; fertig publizierte BigTIFFs bleiben gespeichert.
+Schließe den Server nicht, solange ein Job läuft. Abbrechen erfolgt
+kooperativ an sicheren Fortschritts-Checkpoints. Bei erzwungenem Prozessabbruch
+können nicht publizierte temporäre Dateien verbleiben.
+
+Nach erfolgreichem Import configure_stack(reference="M1") nutzen und
+Ausrichtungen mit geeigneten Referenzpunkten/Kontrollausschnitten prüfen.
+Schlechte Korrelationen sind kein Beweis für eine gültige Registrierung.
+Die GUI und MCP verwenden dieselbe Projekt-Datenbank, ihre aktive Auswahl
+ist jedoch unabhängig. GUI nach MCP-Änderungen ggf. neu öffnen/aktualisieren.
+
+Verbindung
+----------
+Für einen lokalen MCP-Client ist stdio vorgesehen. ChatGPT in der Cloud
+benötigt einen unterstützten lokalen Arbeitsbereich oder einen eingerichteten,
+autorisierten Secure MCP Tunnel. Das ZIP enthält keinen Tunnel-Client, keine
+API-Schlüssel und keine automatische Verbindung. Konto-/Workspace-Richtlinien
+gelten. Den Server nicht ungeprüft öffentlich ins Netz stellen. Die Root-Regeln
+für Projekt-/Importoperationen sind keine vollständige OS-Sandbox; nur
+vertrauenswürdige Projekt-Datenbanken öffnen und lokale Datenfreigaben prüfen.

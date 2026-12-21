@@ -131,6 +131,8 @@ def write_grid_image(plan,positions,output,progress=None,progress_start=0):
                               photometric="minisblack" if channels==1 else "rgb")
         # Fill by stripes to avoid allocating a giant temporary array.
         for y in range(0,shape[0],256):
+            if progress:
+                progress(progress_start,1000,"Initializing mosaic storage")
             canvas[y:min(y+256,shape[0])]=32768 if dtype==np.uint16 else 127
         for number,((row,col),path) in enumerate(sorted(plan["tiles"].items()),1):
             if dtype==np.uint16:

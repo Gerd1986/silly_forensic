@@ -3,12 +3,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPen, QBrush
 from PySide6.QtWidgets import QGraphicsRectItem, QGraphicsItem
 
-def ensure_schema(db):
-    db.execute("""CREATE TABLE IF NOT EXISTS trace_candidates (
-        id INTEGER PRIMARY KEY, layer TEXT NOT NULL,
-        x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
-        status TEXT NOT NULL DEFAULT 'candidate',
-        CHECK(status IN ('candidate','accepted','rejected')))""")
+try:
+    from .project_schema import ensure_trace_schema as ensure_schema
+except ImportError:
+    from project_schema import ensure_trace_schema as ensure_schema
 
 class CandidateRect(QGraphicsRectItem):
     def __init__(self, row_id, layer, x, y, width, height, status, save_callback):

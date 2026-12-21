@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from annotations import clear_annotations, backup_annotations
+from project_schema import ensure_project_schema
 from layer_alignment import ensure_alignment_schema, load_alignment, save_alignment, alignment_parameters
 from tiles import TiledImage
 from registration import estimate_translation
@@ -221,7 +222,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.14.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.15.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         self.current_layer = None
@@ -413,10 +414,7 @@ class MainWindow(QMainWindow):
         self.viewer.set_mouse_mode("pointer")
         self.project = Path(folder)
         with self.db() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS layers (name TEXT PRIMARY KEY, path TEXT NOT NULL)")
-            db.execute("CREATE TABLE IF NOT EXISTS markers (id INTEGER PRIMARY KEY, layer TEXT, x REAL, y REAL, label TEXT)")
-            ensure_alignment_schema(db)
-            ensure_schema(db)
+            ensure_project_schema(db)
         self.refresh_layers()
 
     def open_project(self):

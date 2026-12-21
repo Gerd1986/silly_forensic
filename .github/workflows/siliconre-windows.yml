@@ -7,9 +7,9 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.14.0)'
+        description: 'Release tag (e.g. v1.15.0)'
         type: string
-        default: 'v1.14.0'
+        default: 'v1.15.0'
   push:
     branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity]
     paths:
@@ -50,30 +50,38 @@ jobs:
       - name: Archive application
         shell: pwsh
         run: |
+          Copy-Item docs/MCP-Setup-DE.txt dist/SiliconRE-MCP/MCP-Setup-DE.txt
           Compress-Archive -Path dist/SiliconRE -DestinationPath SiliconRE-Windows-x64.zip
           Compress-Archive -Path dist/SiliconRE-MCP -DestinationPath SiliconRE-MCP-Windows-x64.zip
+          Compress-Archive -Path dist/SiliconRE, dist/SiliconRE-MCP -DestinationPath SiliconRE-Bundle-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: SiliconRE-Windows-x64
           path: |
             SiliconRE-Windows-x64.zip
             SiliconRE-MCP-Windows-x64.zip
+            SiliconRE-Bundle-Windows-x64.zip
       - name: Validate release tag
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.14.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.15.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.14.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.15.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.14.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.15.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE v1.14.0 preview.
+          SiliconRE v1.15.0 preview.
+          - New MCP project creation, validated opening, listing and active project status without a pre-existing SQLite database
+          - Configurable project/source roots and paginated native image metadata
+          - Single-worker background stitching queue with status, cancellation checkpoints and fixed per-job project target
+          - Combined portable Windows ZIP plus separate GUI and MCP ZIPs, including German MCP setup instructions
+          - Cloud connection still requires an authorized MCP client or tunnel; queue IDs are process-local
           - Native 8/16-bit grayscale analysis, histogram stretching, window/gamma/CLAHE and false color
           - Native ROI statistics, exact pixel values, paginated histograms and intensity profiles over MCP
           - Fixed global chip-viewer window and separately reviewable well/active/gate candidate outlines
@@ -138,5 +146,5 @@ jobs:
             Write-Host "Release $env:TAG already exists; skipping duplicate publication"
             exit 0
           }
-          gh release create "$env:TAG" SiliconRE-Windows-x64.zip SiliconRE-MCP-Windows-x64.zip --target "${{ github.sha }}" --title "SiliconRE $env:TAG" --notes-file release-notes.md --prerelease
+          gh release create "$env:TAG" SiliconRE-Windows-x64.zip SiliconRE-MCP-Windows-x64.zip SiliconRE-Bundle-Windows-x64.zip --target "${{ github.sha }}" --title "SiliconRE $env:TAG" --notes-file release-notes.md --prerelease
           if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }
