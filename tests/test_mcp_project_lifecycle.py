@@ -65,7 +65,7 @@ class ProjectSessionTests(unittest.TestCase):
                         "SILICONRE_PROJECT_ROOTS":str(home/"allowed"),
                         "SILICONRE_SOURCE_ROOTS":str(home/"source")})
             self.assertFalse(s.describe()["active"])
-            self.assertEqual(s.describe()["allowed_source_roots"],[str(home/"source")])
+            self.assertEqual(s.describe()["allowed_source_roots"],[str((home/"source").resolve())])
             with self.assertRaises(ValueError):
                 s.open(str(existing))
 
