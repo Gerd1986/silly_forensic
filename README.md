@@ -2,6 +2,76 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
+## Native intensity analysis (8/16-bit)
+
+Start a fresh project from original acquisition tiles rather than an older 8-bit
+mosaic. The native intensity pipeline is intentionally separate from display
+previews and electrical interpretation. A TIFF/PNG with only 8-bit data does not
+gain new information by converting to 16-bit.
+
+### Desktop
+
+Select a layer and choose **Analysis → Native intensity analysis...**. The dialog
+starts with a source-pixel ROI around the main viewer center (up to 1024 × 1024).
+Adjust X/Y/width/height and select Read native ROI (up to 1536 × 1536). Inspect
+actual depth, min/max/mean/std, native histogram and centerline profile. Black
+and white points are native DN, Auto stretch selects ROI p1/p99, gamma > 1
+brightens, CLAHE is optional and runs before display quantization, and false
+color is available. The clipping counts identify values beyond the window.
+Apply fixed window to main layer applies a single window/gamma/false-color
+mapping across the tiles, without local CLAHE seams. Restore main layer display
+removes this transient setting. Neither action modifies source bytes.
+
+Use **Save ROI polygon as candidate** to store a tentative well, active, gate or
+contrast outline in the separate Research evidence overlay. Well/active/gate
+candidates are blue/green/purple; the record is reversible and remains candidate
+until manual review. A gray-level boundary alone is not proof of doping, layer
+identity, or a physical/electrical connection.
+
+### MCP native intensity tools
+
+| Tool | Purpose |
+| --- | --- |
+| `get_image_metadata(layer)` | native depth, channel count, size, measurement convention |
+| `get_pixel_values(layer,x,y,width,height)` | exact gray values, at most 4096 pixels |
+| `get_region_statistics(layer,x,y,width,height)` | min/max, mean, standard deviation, percentiles |
+| `get_histogram(layer,x,y,width,height,bins,start_bin,limit)` | exact integer bins, paginated (65536 bins for 16-bit) |
+| `get_intensity_profile(layer,x1,y1,x2,y2,samples)` | native sample values and source coordinates |
+| `compare_regions(layer,first,second)` | compare two native source ROIs ([x,y,width,height]) |
+| `get_processed_image(layer,x,y,width,height,black,white,gamma,auto,clahe_clip,false_color)` | bounded PNG preview and settings/metadata |
+| `save_intensity_candidate(layer,points,structure,note,display_settings)` | write a provisional polygon to shared research evidence |
+
+Example: a 16-bit layer with a weak signal near 32000 can be examined with
+`get_processed_image` using black=31990, white=32040, gamma=1; measure the same
+ROI with `get_region_statistics` or `get_pixel_values`. Rendering is 8-bit; raw
+measurements are native uint8/uint16. The processed image endpoint is stateless,
+has a 1536-pixel side cap, and never modifies the GUI state or source. Numeric
+ROIs are capped at four million source pixels; exact histogram pages contain
+at most 1024 bins. Image coordinates use pixel indices (X right, Y down).
+Read-only operations never migrate project databases.
+
+### Preservation and limitations
+
+- Tile-grid stitching writes grayscale uint16 BigTIFF directly for uint16 input;
+  mixed-depth tiles are rejected, and disk-space checks include bytes per pixel.
+  Registration uses float32 for high-depth grayscale, including seam refinement.
+  Integer-origin mosaic pixels remain exact; subpixel moves interpolate.
+  Missing grid cells are gray placeholders, not actual acquisition observations.
+- OpenCV's alternate automatic image matching (Stitcher) is 8-bit only and now
+  rejects high-depth originals instead of silently reducing them. Use the
+  tile-grid workflows for 16-bit acquisition tiles.
+- Original tiles are never modified. Existing 8-bit mosaics cannot recover
+  discarded intensity; rebuild from the original files.
+- Native analysis supports unsigned 8/16-bit grayscale TIFF/PNG and supported
+  RGB(A) sources as rounded grayscale luminance, not raw channel measurements.
+  Large images require an uncompressed memory-mappable TIFF; compressed inputs
+  have a bounded decode limit. CLAHE is a local visual enhancement, not a
+  quantitative measurement. Existing legacy detection tools still use their
+  original 8-bit thresholds; the native analysis tools are for measurements.
+- The GUI saves manually selected candidate regions, not an automatically
+  validated well/active segmentation. Use independent evidence before assigning
+  a physical interpretation.
+
 ## Second-pass tile stitching
 
 After grid stitching, open **Layers → Tile seams and mosaic versions**. Choose

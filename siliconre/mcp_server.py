@@ -553,8 +553,8 @@ def propose_local_translation(base_layer: str, overlay_layer: str, roi: list[flo
         a,b=[layer_path(db,PROJECT,l) for l in (base_layer,overlay_layer)]
         matrix=(research.region_matrix(db,alignment_id,base_layer,overlay_layer,roi)[0]
                 if alignment_id else load_alignment(db,base_layer,overlay_layer))
-    base,bm,_=render_region(a,roi,max_side)
-    overlay,om,_=render_region(b,roi,max_side,matrix)
+    base,bm,_=render_region(a,roi,max_side,native=True)
+    overlay,om,_=render_region(b,roi,max_side,matrix,native=True)
     if not (bm & om).all() or min(*base.shape)<32 or min(float(base.std()),float(overlay.std()))<1e-6:
         raise ValueError('Choose a fully covered textured crop of at least 32 output pixels per side')
     window=cv2.createHanningWindow((base.shape[1],base.shape[0]),cv2.CV_32F)
@@ -570,8 +570,10 @@ def propose_local_translation(base_layer: str, overlay_layer: str, roi: list[flo
 
 from stack_tools import register as register_stack_tools
 from stitch_tools import register as register_stitch_tools
+from intensity_tools import register as register_intensity_tools
 register_stack_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_stitch_tools(server, PROJECT, visual_connect, connect, _image_result)
+register_intensity_tools(server, PROJECT, visual_connect, connect, _image_result)
 
 
 if __name__ == "__main__":

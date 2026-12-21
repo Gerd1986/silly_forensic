@@ -10,8 +10,10 @@ import numpy as np
 from PIL import Image
 try:
     from .batch_import import EXTENSIONS
+    from .tile_grid import tile_mode
 except ImportError:
     from batch_import import EXTENSIONS
+    from tile_grid import tile_mode
 
 def stitch_images(paths,output,mode="scans",max_input_pixels=24_000_000,
                   max_output_pixels=120_000_000):
@@ -27,6 +29,8 @@ def stitch_images(paths,output,mode="scans",max_input_pixels=24_000_000,
         with Image.open(path) as im:
             if im.width*im.height>max_input_pixels:
                 raise ValueError(f"Image exceeds stitching limit: {path.name}")
+            if tile_mode(path,im)=="I;16":
+                raise ValueError("Use tile grid stitching for uint16 originals; OpenCV Stitcher is 8-bit only")
             rgb=np.asarray(im.convert("RGB"))
         frames.append(cv2.cvtColor(rgb,cv2.COLOR_RGB2BGR))
     if mode not in ("scans","panorama"):

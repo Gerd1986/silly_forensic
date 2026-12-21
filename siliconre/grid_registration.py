@@ -88,8 +88,26 @@ def _whole_overlap_scores(a, b, dxs, dys):
     return np.divide(numerator,denominator,out=np.full_like(numerator,-1),
                      where=denominator>1e-8)
 
+def _registration_gray(path):
+    with Image.open(path) as im:
+        high=im.mode in ("I;16","I;16B","I;16L","I","F")
+        if not high:
+            return np.asarray(im.convert("L"))
+        size=im.size
+    try:
+        from .intensity import read_native_roi
+    except ImportError:
+        from intensity import read_native_roi
+    data,_=read_native_roi(path,(0,0,*size),max_pixels=24_000_000)
+    return data.astype(np.float32)
+
+
 def _detail(image):
     # Remove broad illumination gradients while retaining silicon features.
+    if image.dtype == np.float32:
+        import cv2
+        smooth=cv2.GaussianBlur(image,(0,0),2)
+        return smooth-cv2.blur(smooth,(25,25))
     from PIL import ImageFilter
     smooth=Image.fromarray(image).filter(ImageFilter.GaussianBlur(2))
     return np.asarray(smooth,dtype=np.float32)-np.asarray(
@@ -118,10 +136,7 @@ def estimate_translation(first,second,axis,min_score=.72,hint=None,return_candid
     """Whole-overlap translation search with optional calibrated origin hint."""
     if axis not in ("horizontal","vertical"):
         raise ValueError("Unknown neighbor axis")
-    with Image.open(first) as image:
-        a=np.asarray(image.convert("L"))
-    with Image.open(second) as image:
-        b=np.asarray(image.convert("L"))
+    a,b=_registration_gray(first),_registration_gray(second)
     if a.shape!=b.shape or min(a.shape)<32:
         raise ValueError("Registration requires equal tiles at least 32 pixels wide and high")
     hint_source="acquisition_overlap" if hint is not None else None

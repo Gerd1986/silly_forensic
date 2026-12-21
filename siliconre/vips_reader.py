@@ -31,14 +31,31 @@ class VipsReader:
         matches = [(i, w, h) for i, (_, w, h) in enumerate(self.levels) if w/self.width >= target]
         return matches[-1][0] if matches else len(self.levels)-1
 
-    def crop(self, level, x, y, width, height):
+    def crop(self, level, x, y, width, height, display_settings=None):
         im, w, h = self.levels[level]
         tile = im.crop(x, y, min(width, w-x), min(height, h-y))
         if tile.bands > 4:
             tile = tile.extract_band(0, n=3)
         if tile.bands == 2:
             tile = tile.extract_band(0)
-        if tile.format != "uchar":
+        if display_settings is not None:
+            import numpy as np
+            try:
+                from .intensity import _gray, window
+            except ImportError:
+                from intensity import _gray, window
+            if tile.format not in ("uchar", "ushort"):
+                raise ValueError("Native window requires unsigned 8/16-bit pixels")
+            dtype=np.uint16 if tile.format=="ushort" else np.uint8
+            shape=(tile.height,tile.width) if tile.bands==1 else (tile.height,tile.width,tile.bands)
+            array=np.frombuffer(tile.write_to_memory(),dtype=dtype).reshape(shape)
+            display,_=window(_gray(array),**display_settings)
+            if display.ndim==2:
+                display=np.repeat(display[:,:,None],3,axis=2)
+            return display.tobytes(),tile.width,tile.height,3
+        if tile.format == "ushort":
+            tile = (tile / 256).cast("uchar")
+        elif tile.format != "uchar":
             tile = tile.cast("uchar")
         if tile.bands == 1:
             tile = tile.colourspace("srgb")

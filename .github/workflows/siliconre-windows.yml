@@ -11,7 +11,7 @@ on:
         type: string
         default: 'v1.13.1'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity]
     paths:
       - 'siliconre/**'
       - 'tests/**'

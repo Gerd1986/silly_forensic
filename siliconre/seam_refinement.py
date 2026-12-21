@@ -8,10 +8,11 @@ from PIL import Image
 
 
 def read_pair(first, second):
-    images = []
-    for path in (first, second):
-        with Image.open(Path(path)) as im:
-            images.append(np.asarray(im.convert("L")))
+    try:
+        from .grid_registration import _registration_gray
+    except ImportError:
+        from grid_registration import _registration_gray
+    images = [_registration_gray(path) for path in (first,second)]
     if images[0].shape != images[1].shape:
         raise ValueError("Seam tiles must have equal dimensions")
     return images
@@ -42,7 +43,7 @@ def compare_windows(a, b, windows, shift):
 
         def contours(im):
             blurred = cv2.GaussianBlur(im, (0, 0), 2.5).astype(float)
-            scaled = np.clip((blurred - p10) * (170 / max(12, p90 - p10)) + 30, 0, 255).astype(
+            scaled = np.clip((blurred - p10) * (170 / max(1 if a.dtype==np.float32 else 12, p90 - p10)) + 30, 0, 255).astype(
                 np.uint8
             )
             return cv2.Canny(scaled, 30, 85, L2gradient=True)
