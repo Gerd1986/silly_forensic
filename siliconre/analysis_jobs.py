@@ -148,7 +148,7 @@ def watch(project):
     """Foreground mode for clients which end their entire Windows process tree."""
     project = Path(project).resolve()
     project_database(project)
-    print(f"SiliconRE 1.17.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    print(f"SiliconRE 1.18.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
     try:
         while True:
             try:
@@ -215,6 +215,10 @@ def enqueue(db, project, kind, opts):
         job = cells.start_search(db, project, **opts)
         total = job["total"]
         opts = dict(search_id=job["id"], template_id=job["template_id"])
+    elif kind == "active":
+        from active_scan import prepare
+        opts = prepare(db, project, **opts)
+        total = len(opts["rois"])
     elif kind == "consensus":
         opts = family.prepare(db, project, **opts)
         total = len(opts["members"]) + 1
@@ -508,6 +512,9 @@ def run_worker(project):
                 opts = json.loads(row["options"])
                 if row["kind"] == "scan":
                     scan_step(project, key, opts)
+                elif row["kind"] == "active":
+                    from active_scan import step
+                    step(project, row, opts)
                 elif row["kind"] == "stitch":
                     stitch_step(project, key, opts)
                 elif row["kind"] in ("consensus", "histogram"):

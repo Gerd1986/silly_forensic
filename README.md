@@ -2,12 +2,79 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.17.0 · cell scanner and durable project jobs
+## SiliconRE 1.18.0 · automatic Active and transistor detection
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.17.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.18.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
-This version includes the planned 1.16 scanner and 1.17 worker in one upgrade.
+
+### Detect Active regions and transistor candidates
+
+1. Select the Poly layer, zoom to a cell and open **Analysis → Active and transistor scanner…**.
+   Use the visible region or enter a source rectangle. The default crop is centered when
+   the view exceeds 1536 px. Include some space beyond both ends of each possible gate.
+2. Keep **Infer from Poly** to work with a grayscale image alone. Alternatively, supply
+   a separate Active mask. Contact and N-well masks are optional. Register these with
+   the stack editor first. Check **Already on identical pixel grids** only for masks
+   with the same dimensions, orientation, origin and scale as Poly. This ignores
+   the saved alignment. An ordinary metal image is not a contact mask.
+3. **Run detection** queues a project job. A finished cell comparison can replace
+   the crop. Select a median built with Poly as source and reference and the first
+   cell in R0 orientation. Coordinates refer to that first cell. Where the family
+   lacks a strict majority of valid samples, the scanner uses the first cell's original
+   intensities. The exported median_valid plane identifies which pixels used the median.
+4. Inspect the OD field and compare it with Poly. Toggle green OD, blue Poly, red gates,
+   yellow contact hints and violet well regions. Select a candidate in the image or list.
+   **Zoom to selection** shows the two proposed banks A and B. **Export region…** saves
+   a JSON report, a PNG of the complete overlay or an NPZ with masks, the native-scale
+   OD field, display planes and JSON. Open NPZ with allow_pickle=False.
+5. **Save selected evidence** adds an undoable region in **Research evidence**.
+   Confirmation or rejection requires a note. The initial result stays available
+   alongside the latest review. Neither operation creates a device or changes a net.
+   Reopen stored detections from the scanner or **Cell scanner and background jobs…**.
+   If a source or its registration changes, rescan before making a new review.
+
+**How to interpret results.** The detector estimates narrow Poly lines from contrast
+against two flanks. It suppresses compact intensity outliers and estimates a broader
+field from neighboring samples outside lines and spots. It splits that field in
+native units and filters regions by size. With two similarly sized modes the default
+follows the Poly polarity and emits a warning. Compare bright and dark when uncertain.
+The flank offset (default 22 px) should reach the background on each side of a line.
+The default minimum area scales with its square. Set explicit levels in native units
+if automatic contrast fails. Missing levels select automatic thresholds.
+
+A gate needs an elongated through-crossing, continuation beyond both ends and two
+separate bands of diffusion alongside it. The current detector considers horizontal
+and vertical runs. Cropped, oblique, bent or very short structures can be missed.
+Bank support is the fraction of side samples on that Active region. It is not a
+probability. Width and length estimate the span and average thickness of an image
+overlap in pixels. Nearby compact spots can also be imaging artifacts. Well regions
+come only from the optional well mask. A single gray image can confuse illumination,
+wells and diffusion. No transistor polarity, terminal role or connectivity is inferred.
+
+#### Active scanner over MCP
+
+The scanner uses the 1.17 project queue. Supply 1–256 Poly rectangles of 8–1536 px
+per side (up to 64 million pixels total) or one completed family job. A checkpoint
+is committed after each rectangle. The desktop numbers regions from 1, MCP from 0.
+Coordinates use original Poly pixel edges. Each center is offset by half a pixel
+from its array index. Candidate IDs are local to the job and region. Overlapping
+regions may report the same structure twice.
+
+```python
+start_active_scan(layer="Poly", rois=[[100,100,320,640]], pitch=22)
+start_active_scan(layer="Poly", family_job_id="family-job-id", active_polarity="bright")
+get_analysis_job(job_id="active-job-id")
+get_active_preview(job_id="active-job-id", index=0, mode="comparison")
+list_active_candidates(job_id="active-job-id", index=0, kind="transistor", include_outlines=True)
+review_active_candidate(job_id="active-job-id", index=0, candidate_id="T1", status="candidate")
+```
+
+For separate masks pass active_layer, contact_layer and/or well_layer. To update a
+saved proposal use its current review.revision as expected_revision. Provide a note
+for confirmed or rejected decisions. List jobs with list_analysis_jobs(kind="active").
+The older **Devices → Detect MOS candidates** action remains available for simple
+binary-mask overlaps.
 
 ### Inspect a cell family
 
@@ -197,12 +264,11 @@ Read-only operations never migrate project databases.
   RGB(A) sources as rounded grayscale luminance, not raw channel measurements.
   Large images require an uncompressed memory-mappable TIFF; compressed inputs
   have a bounded decode limit. CLAHE is a local visual enhancement, not a
-  quantitative measurement. Detector thresholds are native DN (zero requests Otsu).
+  quantitative measurement. Legacy trace and MOS thresholds use native DN (zero requests Otsu).
   Trace and MOS operations produce binary masks after thresholding. Via detection
   uses closed contours on 16-bit inputs and circle voting on 8-bit inputs.
-- The GUI saves manually selected candidate regions, not an automatically
-  validated well/active segmentation. Use independent evidence before assigning
-  a physical interpretation.
+- The Active scanner stores image proposals separately from manual reviews.
+  Use independent evidence before assigning a physical interpretation.
 
 ## Second-pass tile stitching
 

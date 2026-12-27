@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.17.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v1.18.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,7 +12,7 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.17.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.18.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
@@ -38,6 +38,64 @@ und bei Bedarf resume_analysis(job_id="...") verwenden. Ein pausierter Auftrag
 wartet auf das Fortsetzen. Bei einem Fehler zuerst die Fehlerangabe lesen.
 Aufträge speichern im Projekt auch Messfenster, Karten und Ergebnisdaten.
 Plane für größere Serien genügend freien Speicherplatz ein.
+
+Active-Flächen und Transistorkandidaten
+--------------------------------------
+1. Den Poly-Layer öffnen und auf eine Zelle zoomen. Unter Analysis →
+   Active and transistor scanner... den Bildbereich prüfen. Bei großen
+   Ansichten übernimmt „Use visible area“ bis zu 1536 × 1536 Pixel aus der
+   Mitte. Genügend Rand um die vermuteten Gates lassen.
+2. Ohne eigene Active-Aufnahme „Infer from Poly“ stehen lassen. Alternativ
+   lassen sich ausgerichtete Masken für Active, Kontakte und N-Wells wählen.
+   „Already on identical pixel grids“ ignoriert die gespeicherte Ausrichtung.
+   Nur bei gleichem Ursprung, Maßstab, Bildformat und gleicher Orientierung
+   aktivieren. Ein normales M1-Bild ist keine Kontaktmaske.
+3. „Run detection“ starten. 22 Pixel Flankenabstand sind ein Startwert.
+   Der Abstand sollte vom Poly-Streifen bis auf die Fläche daneben reichen.
+   Die automatische Mindestfläche entspricht ungefähr dem Quadrat dieses
+   Abstands. „Min. contrast“ und die beiden manuellen Schwellen beziehen
+   sich auf die ursprünglichen Grauwerte. Bei fast gleich großen hellen und
+   dunklen Gruppen die Auswertung mit umgekehrtem „Active sign“ wiederholen.
+4. Optional unter „Input“ einen fertigen Zellvergleich wählen. Dafür muss
+   Poly sowohl Mess- als auch Referenzlayer sein. Die erste Zelle muss in
+   Orientierung R0 vorliegen. Wo zu wenige gültige Beobachtungen für den
+   Median verfügbar sind, verwendet der Scanner die erste Originalzelle.
+   Alle Koordinaten beziehen sich auf diese Zelle.
+5. Grün markiert Active, Blau Poly, Rot mögliche Gates und Gelb mögliche
+   Kontakte. Violette Flächen stammen aus der optionalen N-Well-Maske.
+   „OD field“ zeigt das für die Flächentrennung verwendete Graubild.
+   Einen Treffer im Bild oder in der Liste anklicken und mit „Zoom to
+   selection“ prüfen. A und B markieren die beiden Seiten der Diffusion.
+   „Bank support“ zeigt den Anteil passender Bildpunkte auf jeder Seite.
+   Die Prozentangabe ist keine Wahrscheinlichkeit für einen Transistor.
+6. Mit „Save selected evidence“ einen Befund im Projekt ablegen. Bestätigen
+   und Verwerfen erfordern eine Notiz. Die Einträge sind unter „Research
+   evidence“ rückgängig zu machen. „Export region…“ speichert pro Ausschnitt
+   den Bericht als JSON, die vollständige Überlagerung als PNG oder Masken,
+   OD-Grauwerte und Bericht als NPZ. Unter „Saved scan“ frühere Läufe öffnen.
+
+Der Scanner prüft waagerechte und senkrechte Poly-Streifen, die über beide
+Ränder einer Active-Fläche hinausreichen. Er kann schräge, verzweigte oder
+angeschnittene Gates übersehen. Helligkeit, Präparation und Wells können
+Active vortäuschen. Die Vorschläge ändern weder Originale noch Netzliste.
+Transistortyp, Source und Drain bleiben offen.
+
+MCP-Beispiel für einen frei gewählten Poly-Ausschnitt
+-----------------------------------------------------
+start_active_scan(layer="Poly", rois=[[100,100,320,640]], pitch=22)
+get_analysis_job(job_id="Auftrags-ID")
+get_active_preview(job_id="Auftrags-ID", index=0, mode="comparison")
+list_active_candidates(job_id="Auftrags-ID", index=0, kind="transistor")
+review_active_candidate(job_id="Auftrags-ID", index=0, candidate_id="T1",
+                        status="candidate")
+
+Pro Auftrag sind 1 bis 256 Fenster mit jeweils 8 bis 1536 Pixeln je Seite
+und insgesamt bis zu 64 Millionen Pixeln möglich. Nach jedem Fenster gibt
+es einen Speicherpunkt. Das erste Fenster hat in MCP den Index 0 und im
+Programm die Nummer 1. Überlappende Fenster können doppelte Treffer enthalten.
+Für einen fertigen Zellvergleich statt rois die family_job_id angeben.
+Bei nachträglichen Bewertungen expected_revision aus review.revision
+übernehmen. Bestätigungen und Ablehnungen benötigen das Feld note.
 
 Zellscanner
 -----------

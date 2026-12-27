@@ -120,7 +120,7 @@ def register(server, projects, image_result):
 
     @server.tool(annotations=reader)
     def list_analysis_jobs(kind: str = "", limit: int = 50, offset: int = 0) -> list[dict]:
-        """Reconnect to project jobs. Optional kind: histogram, scan, consensus or stitch."""
+        """Reconnect to project jobs. Optional kind: histogram, scan, consensus, active or stitch."""
         return jobs.recent(projects.current(), limit, kind, offset)
 
     @server.tool(annotations=writer)

@@ -397,7 +397,10 @@ class AnalysisJobsDialog(QDialog):
         self.actions["pause"].setEnabled(status in ("running", "queued"))
         self.actions["resume"].setEnabled(status in ("paused", "failed", "running", "queued"))
         self.actions["cancel"].setEnabled(status in ("paused", "failed", "running", "queued"))
-        self.open_button.setEnabled(status == "completed" and r["kind"] == "consensus")
+        active = bool(r and r["kind"] == "active")
+        self.open_button.setText("Open detection" if active else "Open comparison")
+        self.open_button.setEnabled(bool((active and r["done"]) or
+                                         (status == "completed" and r["kind"] == "consensus")))
         if not r:
             self.description.setPlainText(
                 "No saved jobs. Start a search or a histogram, or open a project with jobs."
@@ -415,6 +418,12 @@ class AnalysisJobsDialog(QDialog):
             desc.append(
                 "Open comparison to inspect the synchronized images and export measurements."
             )
+        elif result and r["kind"] == "active":
+            desc.append(
+                f"{result['regions']} regions · {result['active']} OD candidates · "
+                f"{result['transistors']} transistor candidates · {result['wells']} well regions"
+            )
+            desc.append("Open detection to inspect masks, select candidates and review evidence.")
         elif result and r["kind"] == "scan":
             row = self.search.findData(r["search_id"])
             if row >= 0:
@@ -488,6 +497,9 @@ class AnalysisJobsDialog(QDialog):
 
     def open_family(self):
         row = self.current()
+        if row["kind"] == "active":
+            self.window.open_active_scanner(row["job_id"])
+            return
         self.tabs.setTabEnabled(1, True)
         self.tabs.setCurrentIndex(1)
         self.family.show_job(row["job_id"])

@@ -228,7 +228,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.17.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.18.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -299,6 +299,7 @@ class MainWindow(QMainWindow):
             ("Research evidence", lambda: self.research.show()),
             ("Native intensity analysis...", self.open_intensity_analysis),
             ("Cell scanner and background jobs...", self.open_analysis_jobs),
+            ("Active and transistor scanner...", self.open_active_scanner),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
@@ -312,7 +313,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs..."},
+            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -351,6 +352,18 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_active_scanner(self, key=""):
+        if not self.project:
+            QMessageBox.information(self, "Active scanner", "Open a project first")
+            return
+        from active_ui import ActiveDialog
+        try:
+            dialog = ActiveDialog(self, key if isinstance(key, str) else "")
+            dialog.exec()
+            dialog.deleteLater()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Active scanner", str(exc))
 
     def open_analysis_jobs(self):
         if not self.project:
@@ -1399,6 +1412,26 @@ def main():
             if len(dialog.family.views) != 6 or not dialog.isVisible():
                 raise RuntimeError("The cell comparison dialog failed to initialize")
             dialog.close()
+            import numpy as np
+            import tifffile
+            import analysis_jobs as jobs
+            from active_ui import ActiveDialog
+            sample = np.full((120, 170), 32000, np.uint16)
+            sample[40:80, 18:146] += 4
+            sample[18:103, 53:59] += 12
+            tifffile.imwrite(window.project / "Poly.tif", sample)
+            with jobs.connection(window.project, True) as db:
+                db.execute("INSERT INTO layers VALUES('Poly','Poly.tif')")
+                key = jobs.enqueue(db, window.project, "active",
+                                   dict(layer="Poly", rois=[[0, 0, 170, 120]], pitch=10))
+            jobs.run_worker(window.project)
+            scanner = ActiveDialog(window, key)
+            scanner.show()
+            app.processEvents()
+            if (not scanner.isVisible() or not scanner.report or
+                    scanner.report["counts"]["transistors"] != 1 or not scanner.view.scene().items()):
+                raise RuntimeError("The Active scanner failed the 16-bit installation test")
+            scanner.close()
             window.close()
         return
     window.show()

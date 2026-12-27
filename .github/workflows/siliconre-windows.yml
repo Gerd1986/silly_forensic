@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.17.0)'
+        description: 'Release tag (e.g. v1.18.0)'
         type: string
-        default: 'v1.17.0'
+        default: 'v1.18.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -37,7 +37,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
-      - name: Smoke-test packaged desktop and scanner dialog
+      - name: Test packaged desktop on a synthetic 16-bit gate
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
@@ -97,26 +97,26 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.17.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.18.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.17.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.18.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.17.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.18.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 1.17.0 combines the native scanner and the persistent analysis queue.
-          - Portable GUI and stdio MCP server, together in the Bundle ZIP or as separate packages
-          - Registered cell families with native mean, median, MAD, support, masked contrasts and profile controls
-          - Native 8/16-bit trace, via, MOS mask and template processing
-          - Local per-project worker for stitching, cell searches, family analysis and histogram batches
-          - Saved checkpoints and results across disconnects, pause, cancellation and restart
-          - German instructions in the portable distribution. Extract both folders with their own _internal directory.
-          Experimental preview. Inspect image candidates before making physical or electrical assignments.
-          Interrupted mosaic assembly restarts from the source tiles.
+          SiliconRE 1.18.0 adds automatic Active and transistor candidate detection to the desktop and MCP.
+          - Download SiliconRE-Bundle-Windows-x64.zip for both applications. Extract both folders with their own _internal directories.
+          - Open Analysis → Active and transistor scanner... and select a Poly crop or the median of a registered cell family.
+          - Infer OD from native 8/16-bit contrast or add registered Active, contact and well masks.
+          - Inspect through-crossings, bank samples and local contact hints. Export JSON, PNG or NPZ.
+          - Use start_active_scan, list_active_candidates, get_active_preview and review_active_candidate over MCP.
+          - Saved jobs resume per region. Reviews are undoable and leave the netlist unchanged.
+          Experimental preview. Image contrast alone cannot establish doping or connectivity. Check proposals independently.
+          German setup instructions and the project worker are included. Separate packages and SHA256SUMS.txt are also available.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8
           gh release view "$env:TAG" *> $null
