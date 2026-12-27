@@ -2,9 +2,9 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.20.0 · precision stacking for SEM layers
+## SiliconRE 1.20.1 · precision stacking for SEM layers
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.20.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.20.1)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
 
@@ -30,7 +30,13 @@ previous selection until you explicitly **Activate selected run**.
   before and after. Double-click a row to inspect the corresponding native crop.
 - The check limit defaults to 2.5 reference pixels for P95 and 60% of that limit
   for the median. Activation requires a connected graph of spatially distributed
-  matches and at least three checks per layer. A conflicting manual point,
+  matches and at least three checks per participating pair and per layer.
+  Since 1.20.1, the tolerance and regression checks also apply separately to
+  every used pair. Hover over the summary to see pair P95 values. A weak,
+  contradictory edge can be dropped on training evidence alone when a stronger
+  path exists. The report lists these edges under `discarded_pairs`. Review
+  existing runs with `get_precision_stack` for current pair checks.
+  A conflicting manual point,
   excessive error or substantial regression blocks activation. Held-out matches
   can share texture and the coarse initialization. They help compare proposals,
   but cannot establish absolute physical accuracy or electrical connectivity.

@@ -232,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.20.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.20.1 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process

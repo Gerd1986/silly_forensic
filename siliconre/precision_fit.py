@@ -147,6 +147,60 @@ def local_fit(points, models, names, size, weights, n, limit):
     return out
 
 
+def edge_quality(summary, points):
+    """Check each used edge separately. Strong neighbours cannot mask a bad pair."""
+    if "pair_checks" in summary:
+        return
+    summary["pair_checks"] = []
+    for pair in summary["supported_pairs"]:
+        check = [p for p in points if p["pair"] == pair and p["role"] == "check"]
+        before = stats([p["before"] for p in check])
+        after = stats([p["after"] for p in check])
+        problem = ""
+        t = summary["tolerance"]
+        if after["count"] < 3:
+            problem = "Too few checks"
+        elif after["p95"] > t or after["median"] > t * 0.6:
+            problem = "Pair exceeds tolerance"
+        elif after["rms"] > before["rms"] + 0.08 or after["p95"] > before["p95"] + 0.2:
+            problem = "Pair deteriorated"
+        summary["pair_checks"].append(dict(pair=pair, before=before, after=after, issue=problem))
+        if problem:
+            summary["issues"].insert(0, problem + " · " + " / ".join(pair))
+            summary["ready"] = False
+
+
+def reject_inconsistent_edges(fitpoints, accepted, start, names, size, limit):
+    # For redundant paths, compare each edge with the robust joint solution
+    # using only training points. Reject an inconsistent shortcut only if a
+    # stronger path remains. Never trim validation residuals to pass QC.
+    if len(accepted) < len(names):
+        return []
+    try:
+        provisional, _ = affine_fit(fitpoints, start, names, size)
+    except (ValueError, np.linalg.LinAlgError):
+        return []
+    projected = positions(fitpoints, provisional)
+    by_pair = defaultdict(list)
+    for p, d in zip(fitpoints, np.linalg.norm(projected[:, 0] - projected[:, 1], axis=1)):
+        by_pair[tuple(p["pair"])].append(d)
+    discarded = []
+    for edge, values in sorted(by_pair.items(), key=lambda it: -float(np.median(it[1]))):
+        if np.median(values) <= max(2.5, limit):
+            continue
+        if any(tuple(p["pair"]) == edge and p["method"] == "manual" for p in fitpoints):
+            continue
+        reached = {edge[0]}
+        for _ in names:
+            for i, j in accepted - {edge}:
+                if len(by_pair[i, j]) > len(values) and (i in reached or j in reached):
+                    reached.update((i, j))
+        if edge[1] in reached:
+            accepted.remove(edge)
+            discarded.append(list(edge))
+    return discarded
+
+
 def fit(opts, seed, raw):
     names = opts["layers"]
     size = np.asarray(opts["size"], dtype=float)
@@ -183,6 +237,9 @@ def fit(opts, seed, raw):
                 fitpoints.append(p)
             else:
                 p["role"] = "outlier"
+    discarded = reject_inconsistent_edges(fitpoints, accepted, start, names, size, opts["limit"])
+    if discarded:
+        fitpoints = [p for p in fitpoints if tuple(p["pair"]) in accepted]
     for p in points:
         if tuple(p["pair"]) not in accepted and p["method"] != "manual" and p["role"] != "excluded":
             p["role"] = "unsupported"
@@ -238,6 +295,7 @@ def fit(opts, seed, raw):
 
     quality = metrics(checks)
     layers = {n: metrics([p for p in checks if n in p["pair"]]) for n in names}
+    pairs = [metrics([p for p in checks if tuple(p["pair"]) == edge]) for edge in accepted]
     # Select a single consistent set of transforms, including every layer.
     use_local = (
         local_models is not global_models
@@ -245,7 +303,7 @@ def fit(opts, seed, raw):
         and quality["local"]["rms"] < quality["global"]["rms"] * 0.985
         and all(
             q["local"]["count"] >= 3 and q["local"]["p95"] <= q["global"]["p95"] + 0.10
-            for q in layers.values()
+            for q in [*layers.values(), *pairs]
         )
     )
     mode = "local" if use_local else "global"
@@ -279,7 +337,9 @@ def fit(opts, seed, raw):
         check_points=len(checks),
         spots=sum(p["method"] == "spot" and p["role"] in ("fit", "check") for p in points),
         supported_pairs=sorted(map(list, accepted)),
+        discarded_pairs=discarded,
         size=opts["size"],
         tolerance=opts["tolerance"],
     )
+    edge_quality(summary, points)
     return dict(summary=summary, models=local_models if use_local else global_models, points=points)

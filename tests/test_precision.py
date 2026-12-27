@@ -142,6 +142,63 @@ class PrecisionTests(unittest.TestCase):
             np.array(result["models"]["M3"]["matrix"])[:2, 2], [-12.0, 9.0], atol=0.001
         )
 
+    def test_redundant_inconsistent_pair_cannot_override_the_chain(self):
+        names = ["Poly", "M1", "M2", "M3"]
+        opts = dict(
+            layers=names,
+            size=[400, 400],
+            initial={n: np.eye(3).tolist() for n in names},
+            tolerance=2.5,
+            limit=5,
+            nodes=5,
+        )
+        points = []
+        for i, j in [(0, 1), (1, 2), (2, 3), (0, 3)]:
+            weak = (i, j) == (0, 3)
+            for y in range(50, 400, 100 if weak else 40):
+                for x in range(50, 400, 100 if weak else 40):
+                    a = [x + i * 4.0, y - i * 3.0]
+                    b = [x + j * 4.0 + (12 if weak else 0), y - j * 3.0]
+                    points.append(
+                        dict(
+                            a=a,
+                            b=b,
+                            at=[x, y],
+                            pair=[names[i], names[j]],
+                            method="spot",
+                            score=0.94,
+                            id=str(len(points)),
+                        )
+                    )
+        result = fit(opts, opts["initial"], points)
+        s = result["summary"]
+        self.assertTrue(s["ready"], s)
+        self.assertEqual(s["discarded_pairs"], [["Poly", "M3"]])
+        self.assertEqual(len(s["pair_checks"]), 3)
+        self.assertTrue(
+            all(p["role"] == "unsupported" for p in points if p["pair"] == ["Poly", "M3"])
+        )
+        np.testing.assert_allclose(
+            np.array(result["models"]["M3"]["matrix"])[:2, 2], [-12.0, 9.0], atol=0.001
+        )
+
+    def test_pair_checks_cannot_be_diluted_by_neighbours(self):
+        from precision_fit import edge_quality
+
+        pairs = [["Poly", "M1"], ["M1", "M2"], ["Poly", "M2"]]
+        summary = dict(ready=True, issues=[], tolerance=2.5, supported_pairs=pairs)
+        points = []
+        for i, pair in enumerate(pairs):
+            count = 4 if i == 2 else 120
+            points.extend(
+                [dict(pair=pair, role="check", before=5.0, after=4.0 if i == 2 else 0.2)] * count
+            )
+        self.assertLess(np.percentile([p["after"] for p in points], 95), 0.3)
+        edge_quality(summary, points)
+        self.assertFalse(summary["ready"])
+        self.assertIn("Poly / M2", summary["issues"][0])
+        self.assertEqual(summary["pair_checks"][-1]["after"]["p95"], 4.0)
+
     def test_refit_keeps_checks_state_and_originals(self):
         self.pair()
         originals = {p: p.read_bytes() for p in self.p.glob("*.tif")}

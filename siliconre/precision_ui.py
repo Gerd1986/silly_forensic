@@ -319,6 +319,14 @@ class PrecisionDialog(QDialog):
             f"{q['after']['count']} checks involving {layer}     |     RMS {metric(q['before']['rms'])} → {metric(q['after']['rms'])} px"
             f"   ·   P95 {metric(q['before']['p95'])} → {metric(q['after']['p95'])} px"
         )
+        pairs = [p for p in s["pair_checks"] if layer in p["pair"]]
+        self.summary.setToolTip(
+            "\n".join(
+                " / ".join(p["pair"])
+                + f"   P95 {metric(p['before']['p95'])} → {metric(p['after']['p95'])} px"
+                for p in pairs
+            )
+        )
         self.points = sorted(
             (p for p in self.report["points"] if layer in p["pair"]),
             key=lambda p: (p["role"] != "check", -p["after"]),

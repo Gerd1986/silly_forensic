@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.20.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v1.20.1 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,7 +12,7 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.20.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.20.1.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
@@ -40,9 +40,12 @@ Präzisions-Stacking in 1.20
    Prüfpunkte bleiben beim Anpassen der Modelle außen vor. RMS beschreibt
    den quadratischen Mittelwert der Abstände. P95 ist die Grenze, unter
    der rund 95 Prozent der Abstände liegen. Das lokale Modell wird nur
-   bei besserem RMS und stabilem P95 gewählt. Je Layer sind mindestens
-   drei Prüfpunkte nötig. Standardgrenzen sind 2,5 Pixel für P95 und
-   1,5 Pixel für den Median. Gemeinsame Bildmuster können täuschen.
+   bei besserem RMS und stabilem P95 gewählt. Ab 1.20.1 werden zusätzlich
+   alle verwendeten Paare einzeln geprüft. Pro Layer und benutztem Paar
+   sind mindestens drei Prüfpunkte nötig. Bewege die Maus über die
+   Zusammenfassung für den P95 je Paar. Die Standardgrenzen liegen bei
+   2,5 Pixeln für P95 und 1,5 Pixeln für den Median. Ähnliche Bildmuster
+   können täuschen.
    Kontrolliere die Zuordnung an eindeutigen Stellen auf dem Chip.
 5. Markiere falsche automatische „fit“-Treffer und wähle „Recalculate
    without selected fit points“. Der neue Lauf behält die Prüfpunkte.

@@ -8,7 +8,7 @@ from image_preview import image_size
 from image_regions import layer_path
 import precision_geometry as geo
 from precision_match import coarse, row_points
-from precision_fit import fit
+from precision_fit import edge_quality, fit
 
 
 def windows(rect, density, radius):
@@ -140,7 +140,10 @@ def load(db, key):
     r = jobs.record(db, key)
     if r["kind"] != "precision" or r["status"] != "completed":
         raise ValueError("Select a completed precision stack")
-    return data(db, key, r["total"] - 1), json.loads(r["options"])
+    report = data(db, key, r["total"] - 1)
+    # Older saved runs predate separate pair-level checks.
+    edge_quality(report["summary"], report["points"])
+    return report, json.loads(r["options"])
 
 
 def step(project, row, opts):
@@ -187,7 +190,7 @@ def status(db, project):
     stale = False
     if s["job_id"]:
         try:
-            stale = s["signature"] != geo.signature(db, project, s["layers"])
+            stale = not geo.current(db, project, s)
         except (ValueError, OSError):
             stale = True
     return dict(
@@ -213,6 +216,7 @@ def select(project, key, expected_revision):
                 raise ValueError("Quality checks failed. Cannot activate this proposal.")
             body.update(
                 models=report["models"],
+                pair_qc=True,
                 reference=config["reference"],
                 layers=config["layers"],
                 signature=config["signature"],

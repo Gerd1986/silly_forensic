@@ -150,7 +150,7 @@ def watch(project):
     """Foreground mode for clients which end their entire Windows process tree."""
     project = Path(project).resolve()
     project_database(project)
-    print(f"SiliconRE 1.20.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    print(f"SiliconRE 1.20.1  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
     try:
         while True:
             try:

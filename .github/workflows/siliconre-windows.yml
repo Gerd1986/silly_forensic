@@ -7,9 +7,9 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.20.0)'
+        description: 'Release tag (e.g. v1.20.1)'
         type: string
-        default: 'v1.20.0'
+        default: 'v1.20.1'
   push:
     branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20]
     paths:
@@ -97,18 +97,20 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.20.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.20.1' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.20.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.20.1' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.20.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.20.1' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 1.20.0 adds precision stacking in the Windows desktop and MCP server.
+          SiliconRE 1.20.1 includes precision stacking for the Windows desktop and MCP server.
+          - Recommended 1.20 update. Each participating layer pair must pass its own checks. The solver rejects a weak inconsistent registration when a stronger path connects the layers.
+          - Older proposals are checked again before use. Review the pair results in the summary tooltip or get_precision_stack.
           - Download SiliconRE-Bundle-Windows-x64.zip and extract both complete folders into a new directory. Back up your project before upgrading.
           - Open Layers → Precision stacking... and select two to six layers. Calculate a proposal using common contact candidates and subpixel image matches.
           - Compare the joint affine fit and bounded local corrections on held-out points. Inspect synchronized before/after overlays, error maps and RMS/P95 in reference pixels.

@@ -104,13 +104,24 @@ def state(db):
     return next(iter(stack.records(db, "precision_state")), dict(job_id="", revision=0, layers=[]))
 
 
+def current(db, project, s):
+    if s["signature"] != signature(db, project, s["layers"]):
+        return False
+    if not s.get("pair_qc"):
+        from precision_jobs import load
+
+        report, _ = load(db, s["job_id"])
+        return report["summary"]["ready"]
+    return True
+
+
 def pair(db, project, base, layer, active=None):
     if layer == base:
         return None
     s = active if active is not None else state(db)
     if base not in s["layers"] or layer not in s["layers"]:
         return None
-    if s["signature"] != signature(db, project, s["layers"]):
+    if not current(db, project, s):
         raise ValueError("Precision stack is stale. Review or disable it and run again.")
     m = s["models"]
     src, dst = m[layer], m[base]
