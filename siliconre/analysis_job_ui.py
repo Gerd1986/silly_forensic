@@ -379,7 +379,7 @@ class AnalysisJobsDialog(QDialog):
         for i, r in enumerate(records):
             if r["job_id"] == key:
                 idx = i
-            target = r.get("layer") or self.templates.get(r.get("template_id"), {}).get("name", "")
+            target = r.get("layer") or r.get("reference") or self.templates.get(r.get("template_id"), {}).get("name", "")
             for j, strval in enumerate(
                 (r["job_id"][:8], r["kind"], target, r["status"], f"{r['percent']:.1f}%")
             ):
@@ -398,9 +398,10 @@ class AnalysisJobsDialog(QDialog):
         self.actions["resume"].setEnabled(status in ("paused", "failed", "running", "queued"))
         self.actions["cancel"].setEnabled(status in ("paused", "failed", "running", "queued"))
         active = bool(r and r["kind"] == "active")
-        self.open_button.setText("Open detection" if active else "Open comparison")
+        precision = bool(r and r["kind"] == "precision")
+        self.open_button.setText("Open stack" if precision else "Open detection" if active else "Open comparison")
         self.open_button.setEnabled(bool((active and r["done"]) or
-                                         (status == "completed" and r["kind"] == "consensus")))
+                                         (status == "completed" and r and r["kind"] in ("precision", "consensus"))))
         if not r:
             self.description.setPlainText(
                 "No saved jobs. Start a search or a histogram, or open a project with jobs."
@@ -418,6 +419,9 @@ class AnalysisJobsDialog(QDialog):
             desc.append(
                 "Open comparison to inspect the synchronized images and export measurements."
             )
+        elif result and r["kind"] == "precision":
+            desc.append(f"{result['fit_points']} fit points · {result['check_points']} checks · {result['mode']}")
+            desc.extend(result["issues"][:4])
         elif result and r["kind"] == "active":
             desc.append(
                 f"{result['regions']} regions · {result['active']} OD candidates · "
@@ -497,6 +501,9 @@ class AnalysisJobsDialog(QDialog):
 
     def open_family(self):
         row = self.current()
+        if row["kind"] == "precision":
+            self.window.open_precision(row["job_id"])
+            return
         if row["kind"] == "active":
             self.window.open_active_scanner(row["job_id"])
             return

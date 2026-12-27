@@ -139,7 +139,7 @@ class Viewer(QGraphicsView):
         self.scene_.setSceneRect(self.pix.boundingRect())
         self.fitInView(self.scene_.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
-    def show_overlay(self, path, dx=0, dy=0, opacity=0.5, rotation_deg=0, scale=1):
+    def show_overlay(self, path, dx=0, dy=0, opacity=0.5, rotation_deg=0, scale=1, frame=None):
         self.cancel_overlay_drag()
         if self.overlay:
             self.scene_.removeItem(self.overlay)
@@ -147,7 +147,11 @@ class Viewer(QGraphicsView):
         if self._overlay_clip is not None:
             self.scene_.removeItem(self._overlay_clip)
             self._overlay_clip = None
-        self.overlay = TiledImage(path)
+        if frame:
+            from precision_ui import PrecisionImage
+            self.overlay = PrecisionImage(path, frame, self.pix.width, self.pix.height)
+        else:
+            self.overlay = TiledImage(path)
         self.overlay.setZValue(1)
         self.overlay.setPos(dx, dy)
         self.overlay.setRotation(rotation_deg)
@@ -165,7 +169,7 @@ class Viewer(QGraphicsView):
         if event.button() == Qt.MouseButton.LeftButton:
             p = self.mapToScene(event.position().toPoint())
             if self.mouse_mode == "overlay":
-                if self.overlay and self.overlay.boundingRect().contains(self.overlay.mapFromScene(p)):
+                if self.overlay and not hasattr(self.overlay, "precision_frame") and self.overlay.boundingRect().contains(self.overlay.mapFromScene(p)):
                     self.cancel_overlay_drag()
                     self._overlay_drag = (self.overlay, QPointF(self.overlay.pos()), p)
                     self._update_mouse_cursor()
@@ -228,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.19.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.20.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -237,6 +241,7 @@ class MainWindow(QMainWindow):
         self.job_monitor = QTimer(self)
         self.job_monitor.setInterval(3000)
         self.job_monitor.timeout.connect(lambda: recover(self.project))
+        self.job_monitor.timeout.connect(self.refresh_precision_overlay)
         self.job_monitor.start()
         self.current_layer = None
         self.viewer = Viewer(self)
@@ -256,6 +261,7 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, opacity_dock)
         self.research = AnalysisDock(self)
         actions = [
+            ("Precision stacking...", self.open_precision),
             ("Layer stack and cell library", self.open_stack_library),
             ("Tile seams and mosaic versions", self.open_seam_review),
             ("New project", self.new_project),
@@ -305,7 +311,7 @@ class MainWindow(QMainWindow):
         ]
         groups = {
             "Project": {"New project", "Open project"},
-            "Layers": {"Tile seams and mosaic versions", "Layer stack and cell library", "Stitch selected SEM images", "Stitch SEM image folder", "Overlay layer",
+            "Layers": {"Precision stacking...", "Tile seams and mosaic versions", "Layer stack and cell library", "Stitch selected SEM images", "Stitch SEM image folder", "Overlay layer",
                        "Manual overlay correction...", "Move overlay", "Auto-align overlay", "Build TIFF pyramid"},
             "Annotations": {"Mark point", "Clear all annotations..."},
             "Traces": {"Detect trace paths", "Legacy rectangle candidates", "Accept selected", "Reject selected",
@@ -404,6 +410,18 @@ class MainWindow(QMainWindow):
             IntensityDialog(self,item.filename,self.current_layer,(x,y,w,h)).exec()
         except (ValueError,OSError) as exc:
             QMessageBox.warning(self,"Native intensity analysis",str(exc))
+
+    def open_precision(self, key=""):
+        if not self.project:
+            QMessageBox.information(self, "Precision stacking", "Open a project first")
+            return
+        from precision_ui import PrecisionDialog
+        try:
+            dialog = PrecisionDialog(self, key if isinstance(key, str) else "")
+            dialog.exec()
+            dialog.deleteLater()
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, "Precision stacking", str(exc))
 
     def open_stack_library(self):
         if not self.project or not self.current_layer:
@@ -621,7 +639,7 @@ class MainWindow(QMainWindow):
         if not row:
             return
         try:
-            self.viewer.show_image(row[0])
+            self.viewer.show_image(self.project / row[0])
             self.current_layer = name
             self.overlay_layer = None
             for x,y,label in markers:
@@ -646,21 +664,62 @@ class MainWindow(QMainWindow):
         name, ok = QInputDialog.getItem(self, "Overlay layer", "Layer:", options, 0, False)
         if not ok:
             return
+        try:
+            self.display_pair(name)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Overlay layer", str(exc))
+
+    def display_pair(self, name):
+        from precision_geometry import pair
+        from image_regions import layer_path
         with self.db() as db:
-            path = db.execute("SELECT path FROM layers WHERE name=?", (name,)).fetchone()[0]
-            try:
-                parameters = alignment_parameters(load_alignment(db, self.current_layer, name))
-            except ValueError as exc:
-                if "No saved alignment" not in str(exc):
-                    QMessageBox.warning(self, "Invalid alignment", str(exc))
-                    return
-                parameters = (0, 0, 0, 1)
+            path = layer_path(db, self.project, name)
+            frame = pair(db, self.project, self.current_layer, name)
+            parameters = (0, 0, 0, 1)
+            if frame is None:
+                try:
+                    parameters = alignment_parameters(load_alignment(db, self.current_layer, name))
+                except ValueError as exc:
+                    if "No saved alignment" not in str(exc):
+                        raise
+        self.pointer_mode()
         dx, dy, angle, scale = parameters
-        self.viewer.show_overlay(path, dx, dy, self.opacity.value()/100, angle, scale)
+        self.viewer.show_overlay(path, dx, dy, self.opacity.value()/100, angle, scale, frame=frame)
         self.overlay_layer = name
         self.research.active_region = None
+        self.statusBar().showMessage(name + ("  ·  Precision stack " + frame["precision"]["job_id"][:8]
+                                             if frame else "  ·  Manual stack"))
+
+    def refresh_precision_overlay(self):
+        if (not self.project or not self.overlay_layer or not self.viewer.overlay or
+                self.research.active_region or self.viewer._overlay_drag or QApplication.activeModalWidget()):
+            return
+        from precision_geometry import pair
+        try:
+            with self.db() as db:
+                frame = pair(db, self.project, self.current_layer, self.overlay_layer)
+            previous = getattr(self.viewer.overlay, "precision_frame", None)
+            old_id = previous["precision"]["job_id"] if previous else None
+            new_id = frame["precision"]["job_id"] if frame else None
+            if old_id != new_id:
+                self.display_pair(self.overlay_layer)
+            elif previous:
+                self.viewer.overlay.setVisible(True)
+        except (ValueError, OSError, sqlite3.Error) as exc:
+            if hasattr(self.viewer.overlay, "precision_frame"):
+                self.viewer.overlay.setVisible(False)
+            self.statusBar().showMessage(str(exc))
+
+    def precision_locked(self):
+        if not hasattr(self.viewer.overlay, "precision_frame"):
+            return False
+        QMessageBox.information(self, "Precision stack active",
+                                "Open Layers → Precision stacking to refine or return to the manual stack.")
+        return True
 
     def align_overlay(self):
+        if self.precision_locked():
+            return
         if self.research.active_region:
             QMessageBox.information(self, "Regional overlay active", "Use Edit / review in Research evidence, or switch to Global overlay first")
             return
@@ -726,6 +785,8 @@ class MainWindow(QMainWindow):
                 overlay.setScale(original[3])
 
     def auto_align_overlay(self):
+        if self.precision_locked():
+            return
         if self.research.active_region:
             QMessageBox.information(self, "Regional overlay active", "Switch to Global overlay before automatic alignment")
             return
@@ -1085,7 +1146,7 @@ class MainWindow(QMainWindow):
             return
         try:
             with self.db() as db:
-                proposals=suggest_via_pairs(db,self.current_layer,overlay,tolerance)
+                proposals=suggest_via_pairs(db,self.current_layer,overlay,tolerance,self.project)
             if not proposals:
                 QMessageBox.information(self,"Via pairing","No matching accepted via candidates")
                 return
@@ -1373,6 +1434,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Mark point: click the image; Pointer or Esc exits without deleting annotations")
 
     def move_overlay_mode(self):
+        if self.precision_locked():
+            return
         if not self.viewer.overlay or not self.overlay_layer:
             self.pointer_mode()
             QMessageBox.information(self, "Select overlay", "Select an overlay layer first")
@@ -1385,6 +1448,8 @@ class MainWindow(QMainWindow):
 
     def save_overlay_drag(self, item, start):
         try:
+            if hasattr(item, "precision_frame"):
+                raise ValueError("Precision overlay is read-only")
             if not self.project or not self.current_layer or not self.overlay_layer or item is not self.viewer.overlay:
                 raise ValueError("No active overlay layer pair")
             with self.db() as db:
@@ -1462,6 +1527,30 @@ def main():
             if studies.questions.rowCount() < 1 or len(studies.models) != 2 or not studies.view.roi:
                 raise RuntimeError("The net variant comparison failed to initialize")
             studies.close()
+            from precision_ui import PrecisionDialog
+            import cv2
+            texture = np.random.default_rng(42).integers(10000, 54000, size=(320, 384), dtype=np.uint16)
+            texture = cv2.GaussianBlur(texture, (0, 0), 1.5)
+            with jobs.connection(window.project, True) as db:
+                for n, data in [("A", texture), ("B", np.roll(texture, 4, axis=1))]:
+                    tifffile.imwrite(window.project / (n+".tif"), data)
+                    db.execute("INSERT INTO layers VALUES(?,?)", (n, n+".tif"))
+                stack_id = jobs.enqueue(db, window.project, "precision", dict(reference="A", layers=["B"], density=6))
+            jobs.run_worker(window.project)
+            precision = PrecisionDialog(window, stack_id)
+            precision.show()
+            app.processEvents()
+            if not precision.activate.isEnabled() or len(precision.frames) != 4:
+                raise RuntimeError("The precision stacking installation test failed")
+            precision.select(stack_id)
+            precision.close()
+            window.select_layer("A")
+            window.display_pair("B")
+            app.processEvents()
+            if not hasattr(window.viewer.overlay, "precision_frame"):
+                raise RuntimeError("The precision overlay was not loaded")
+            window.viewer.show_image(window.project / "Poly.tif")
+            window.viewer.pix.close()
             window.close()
         return
     window.show()

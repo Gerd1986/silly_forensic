@@ -188,7 +188,7 @@ def configure(db, project, reference, pixel_size_um, model, expected_revision):
     )
 
 
-def resolve(db, project, base, layers):
+def resolve(db, project, base, layers, use_precision=True):
     if not layers or len(layers) > 16 or len(set(layers)) != len(layers):
         raise ValueError("Choose 1 to 16 distinct layers")
     paths = {
@@ -258,6 +258,9 @@ def resolve(db, project, base, layers):
                     checks + mapped,
                 )
             )
+    if use_precision:
+        from precision_geometry import apply
+        apply(db, project, base, layers, result)
     missing = set(layers) - result.keys()
     if missing:
         raise ValueError("No fitted path to " + base + " from " + ", ".join(sorted(missing)))
@@ -273,8 +276,20 @@ def preview(db, project, base, layers, roi, max_side=768, stretch=False):
     paths, frames, revision, scale = resolve(db, project, base, layers)
     images, info = [], {}
     center = np.array(roi[:2]) + np.array(roi[2:]) / 2
+    measured = None
     for layer, frame in frames.items():
-        gray, mask, meta = render_region(paths[layer], roi, max_side, frame["matrix"], native=stretch)
+        if frame.get("precision"):
+            from precision_geometry import point as mapped
+            from precision_jobs import load
+            if measured is None:
+                measured = load(db, frame["precision"]["job_id"])[0]["points"]
+            for p in measured:
+                if p["role"] != "check" or set(p["pair"]) != {base, layer}:
+                    continue
+                a, b = (p["a"], p["b"]) if p["pair"][0] == base else (p["b"], p["a"])
+                delta = np.asarray(a) - mapped(frame, b, reverse=True)
+                frame["checks"].append(dict(id=p["id"], at=a, delta=delta.tolist()))
+        gray, mask, meta = render_region(paths[layer], roi, max_side, frame, native=stretch)
         if stretch:
             lo,hi = np.percentile(gray[mask],[1,99]) if mask.any() else (0,1)
             if hi<=lo and mask.any():
@@ -291,8 +306,9 @@ def preview(db, project, base, layers, roi, max_side=768, stretch=False):
                     error_um=float(np.linalg.norm(delta * scale)) if scale else None,
                 )
             )
+        errors.sort(key=lambda p: p["distance_px"])
         info[layer] = dict(
-            meta, route=frame["route"], checks=sorted(errors, key=lambda p: p["distance_px"])
+            meta, route=frame["route"], checks=errors[:32] if frame.get("precision") else errors
         )
         images.append((layer, gray, mask))
     return dict(

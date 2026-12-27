@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.19.0)'
+        description: 'Release tag (e.g. v1.20.0)'
         type: string
-        default: 'v1.19.0'
+        default: 'v1.20.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -37,7 +37,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
-      - name: Test packaged desktop on a 16-bit gate and two net variants
+      - name: Test packaged desktop on 16-bit detection, net variants and precision stacking
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
@@ -97,26 +97,24 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.19.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.20.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.19.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.20.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.19.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.20.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 1.19.0 adds stable net IDs, parallel netlists and hypothesis checks in the desktop and MCP.
-          - Download SiliconRE-Bundle-Windows-x64.zip for the desktop and MCP. Extract the complete archive to a new directory.
-          - Back up existing projects. The first reconstruction establishes a baseline for persistent accepted net IDs.
-          - Start from a saved 1.18 Active scan or accepted traces and vias. Open Analysis → Net variants and hypotheses...
-          - Compare connected and separated regions, alternate contact assignments, transistor types and output polarity.
-          - Fork independent model revisions and record observations. Inspect the image location that best separates the remaining models.
-          - Use create_net_study, compare_net_variants, get_net_variant_preview and get_net_history over MCP.
-          - JSON export includes model assumptions. The accepted project graph stays separate.
-          Experimental structural analysis. Electrical behavior, doping and pin roles require independent verification. No circuit simulation.
+          SiliconRE 1.20.0 adds precision stacking in the Windows desktop and MCP server.
+          - Download SiliconRE-Bundle-Windows-x64.zip and extract both complete folders into a new directory. Back up your project before upgrading.
+          - Open Layers → Precision stacking... and select two to six layers. Calculate a proposal using common contact candidates and subpixel image matches.
+          - Compare the joint affine fit and bounded local corrections on held-out points. Inspect synchronized before/after overlays, error maps and RMS/P95 in reference pixels.
+          - Refine specific areas, exclude suspect fit points and export JSON. Only reviewed, QC-passing proposals can be activated. The original images and manual alignments remain unchanged.
+          - Over MCP use start_precision_stack, get_analysis_job, get_precision_stack, get_precision_preview, refit_precision_stack, select_precision_stack and map_stack_point.
+          Experimental image registration. Verify distinctive landmarks before drawing electrical conclusions.
           German instructions, separate Windows packages and SHA256SUMS.txt are included in this release.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8

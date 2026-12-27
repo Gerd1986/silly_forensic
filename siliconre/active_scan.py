@@ -151,7 +151,7 @@ def measure(db, project, opts, index):
     aux = {}
     for role, name in opts["sources"].items():
         a, cover, meta = render_region(
-            paths[name], roi, max(64, *roi[2:]), frames[name]["matrix"], native=True
+            paths[name], roi, max(64, *roi[2:]), frames[name], native=True
         )
         if not cover.any() or meta.get("source_sampling_step") != 1:
             raise ValueError(f"No native coverage in {name} for ROI {index}")
@@ -170,6 +170,7 @@ def measure(db, project, opts, index):
         stack_revision=opts["stack_revision"],
         sources=opts["sources"],
         same_grid=opts["same_grid"],
+        precision={n:f["precision"] for n,f in frames.items() if f.get("precision")},
         source_to_poly={name: frame["matrix"].tolist() for name, frame in frames.items()},
     )
     if family_id:

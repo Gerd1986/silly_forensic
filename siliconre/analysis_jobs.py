@@ -53,9 +53,11 @@ def ensure(db):
 
 def record(db, key):
     if stack.exists(db, "analysis_jobs"):
-        row = db.execute("SELECT * FROM analysis_jobs WHERE job_id=?", (key,)).fetchone()
+        cursor = db.execute("SELECT * FROM analysis_jobs WHERE job_id=?", (key,))
+        row = cursor.fetchone()
         if row:
-            return dict(row)
+            # GUI and MCP stack previews also use plain tuple connections.
+            return dict(zip((column[0] for column in cursor.description), row))
     raise ValueError("Unknown job in the selected project")
 
 
@@ -148,7 +150,7 @@ def watch(project):
     """Foreground mode for clients which end their entire Windows process tree."""
     project = Path(project).resolve()
     project_database(project)
-    print(f"SiliconRE 1.19.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    print(f"SiliconRE 1.20.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
     try:
         while True:
             try:
@@ -215,6 +217,10 @@ def enqueue(db, project, kind, opts):
         job = cells.start_search(db, project, **opts)
         total = job["total"]
         opts = dict(search_id=job["id"], template_id=job["template_id"])
+    elif kind == "precision":
+        from precision_jobs import prepare
+        opts = prepare(db, project, **opts)
+        total = 1 if opts.get("refit_of") else len(opts["rows"]) + 2
     elif kind == "active":
         from active_scan import prepare
         opts = prepare(db, project, **opts)
@@ -512,6 +518,9 @@ def run_worker(project):
                 opts = json.loads(row["options"])
                 if row["kind"] == "scan":
                     scan_step(project, key, opts)
+                elif row["kind"] == "precision":
+                    from precision_jobs import step
+                    step(project, row, opts)
                 elif row["kind"] == "active":
                     from active_scan import step
                     step(project, row, opts)

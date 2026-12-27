@@ -143,6 +143,7 @@ def prepare(
         bits=bits,
         contact_level=contact_level,
         refine_px=refine_px,
+        precision=frames[layer].get("precision"),
         source_to_reference=frames[layer]["matrix"].tolist(),
         search_id=search_id,
     )
@@ -224,7 +225,7 @@ def sample(db, project, plan, index, anchor=None):
 
     def read(name):
         a, valid, info = render_region(
-            paths[name], roi, max(64, *roi[2:]), frames[name]["matrix"], native=True
+            paths[name], roi, max(64, *roi[2:]), frames[name], native=True
         )
         if info.get("source_sampling_step") != 1 or not valid.any():
             raise ValueError("Insufficient native coverage for cell " + m["id"])
@@ -323,7 +324,9 @@ def source_point(plan, member, x, y):
         "D": (y, x),
         "AD": (w - 1 - y, h - 1 - x),
     }[member["orientation"]]
-    xy = np.linalg.solve(plan["source_to_reference"], [left + u + 0.5, top + v + 0.5, 1.0])
+    from precision_geometry import point
+    frame = dict(matrix=plan["source_to_reference"], precision=plan.get("precision"))
+    xy = point(frame, [left + u + 0.5, top + v + 0.5])
     return [float(xy[0] - 0.5), float(xy[1] - 0.5)]
 
 
@@ -456,6 +459,7 @@ def reduce_family(plan, samples):
         bits=plan["bits"],
         cells=rows,
         coverage=float(valid.mean()),
+        precision=plan.get("precision"),
         source_to_reference=plan["source_to_reference"],
         stack_revision=plan["stack_revision"],
         transitions=edges,

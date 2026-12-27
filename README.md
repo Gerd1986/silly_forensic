@@ -2,11 +2,73 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.19.0 · net variants, persistent net IDs and hypothesis checks
+## SiliconRE 1.20.0 · precision stacking for SEM layers
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.19.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.20.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Align layers and inspect check errors
+
+Back up your project. Select a reference image and open **Layers → Precision stacking…**.
+Choose two to six layers including the reference, e.g. Poly, M1, M2 and M3.
+**Calculate stack** creates a saved proposal. The main overlay keeps using the
+previous selection until you explicitly **Activate selected run**.
+
+- Each fresh run starts from manual stack landmarks or saved pairs, with an identity
+  fallback. A coarse image comparison estimates translation and, when supported,
+  rotation and scale. The solver uses subpixel patch matches and compact candidate
+  contact or via centres. All supported pairs participate in a joint affine fit.
+- About one in four distinct automatic locations per pair and the manual check
+  landmarks are held out of the final fit. The solver compares the global solution
+  with a smooth, bounded displacement grid. It selects the local model only if
+  held-out RMS improves and per-layer P95 is stable. Set **Local limit** to zero
+  to evaluate the affine solution alone. No source pixels are changed.
+- Compare the red reference with the cyan overlay. Zoom and pan are linked.
+  **Check error map** shows the worst measured check in each bin across pairs
+  involving the selected layer. Slate means unmeasured. Use the same colour scale
+  before and after. Double-click a row to inspect the corresponding native crop.
+- The check limit defaults to 2.5 reference pixels for P95 and 60% of that limit
+  for the median. Activation requires a connected graph of spatially distributed
+  matches and at least three checks per layer. A conflicting manual point,
+  excessive error or substantial regression blocks activation. Held-out matches
+  can share texture and the coarse initialization. They help compare proposals,
+  but cannot establish absolute physical accuracy or electrical connectivity.
+- To refine a run, exclude specific automatic fit rows and recalculate. The fork
+  preserves the check set. Alternatively add fit or check landmarks in **Layer
+  stack and cell library**, then run again. For local detail, zoom in on the
+  reference in the main viewer and tick **Sample visible area more densely**.
+  The rest of the chip remains part of the fit.
+- One active run per project governs pairs of participating layers in the main
+  overlay, stack crops, cell searches, family analysis, registered Active inputs
+  and via suggestions. Explicit regional alignments and same-grid inputs retain
+  their own semantics. Existing results keep their original coordinates. Rerun
+  affected analyses after switching registration. Changes to image stamps,
+  alignment records or landmarks invalidate a proposal. **Return to manual stack**
+  clears the selection. Prior proposals and manual transforms are retained.
+- For large mosaics use uncompressed memory-mappable TIFFs. The worker samples
+  bounded windows, checkpoints each row and supports pause and resume. If global
+  initialization is unreliable, first add distributed landmarks on adjacent layers.
+
+#### MCP workflow for 1.20
+
+1. Call `start_precision_stack` with `reference="Poly"` and `layers=["M1","M2","M3"]`.
+   Optional `focus` is a reference rectangle [x, y, width, height].
+2. Poll `get_analysis_job`. Inspect the saved proposal with `get_precision_stack`
+   and `get_precision_preview`. Request role `fit` to choose automatic IDs for
+   `refit_precision_stack`. Every refit creates its own job.
+3. Call `select_precision_stack` with the reviewed job ID and the current
+   `selection.revision` as `expected_revision`. Pass an empty job ID to clear.
+   Inspect with `map_stack_point`, `preview_stack` or `compare_layer_region`.
+   `get_layer_alignment` continues to read the editable manual pair.
+
+**Geometry for JSON consumers.** Coordinates are pixel edges. The reference
+model is identity. For a common reference point r, the source coordinate is
+the inverse affine matrix applied to r plus its bilinearly interpolated
+displacement vector, i.e. `inv(A) @ (r + field(r))` in homogeneous coordinates.
+Grid rows run along Y and columns along X. Boundary values extend constantly.
+Use the full precision model whenever present. A 3×3 matrix alone omits local
+corrections.
 
 ### Compare competing netlists
 

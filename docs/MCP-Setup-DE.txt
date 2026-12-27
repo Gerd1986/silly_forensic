@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.19.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v1.20.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,70 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.19.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.20.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Präzisions-Stacking in 1.20
+---------------------------
+1. Öffne den Referenzlayer, zum Beispiel Poly. Wähle unter Layers →
+   Precision stacking... die Referenz und die weiteren Layer M1, M2, M3.
+   Zusammen sind zwei bis sechs Layer möglich. „Calculate stack“ startet
+   die Berechnung. Du kannst sie im Fenster für Hintergrundjobs pausieren
+   und fortsetzen. Die TIFF-Originale bleiben unverändert.
+2. Ausgangspunkt sind die manuellen Referenzpunkte und gespeicherten
+   Ausrichtungen. Ohne gültigen Pfad startet der Layer ohne Versatz.
+   SiliconRE vergleicht Bildausschnitte und sucht kompakte Kontakt- und
+   Via-Kandidaten. Alle ausreichend belegten Layerpaare gehen in die
+   gemeinsame Berechnung ein. „Local limit“ begrenzt die lokale Korrektur
+   in Pixeln. Bei 0 bleibt nur die globale affine Ausrichtung.
+3. Vergleiche „Before“ und „Proposed“. Rot zeigt die Referenz, Türkis den
+   anderen Layer. Mausrad und Verschieben wirken auf beide Ansichten.
+   In „Check error map“ siehst du die größte Abweichung pro Feld für die
+   beteiligten Paare. Türkis steht für kleine Fehler, Rot für das Erreichen
+   oder Überschreiten des Grenzwerts. Dunkelgrau bedeutet ungemessen.
+   Ein Doppelklick auf eine Tabellenzeile zeigt die Stelle vergrößert.
+4. Rund jeder vierte automatische Treffer pro Paar und alle manuellen
+   Prüfpunkte bleiben beim Anpassen der Modelle außen vor. RMS beschreibt
+   den quadratischen Mittelwert der Abstände. P95 ist die Grenze, unter
+   der rund 95 Prozent der Abstände liegen. Das lokale Modell wird nur
+   bei besserem RMS und stabilem P95 gewählt. Je Layer sind mindestens
+   drei Prüfpunkte nötig. Standardgrenzen sind 2,5 Pixel für P95 und
+   1,5 Pixel für den Median. Gemeinsame Bildmuster können täuschen.
+   Kontrolliere die Zuordnung an eindeutigen Stellen auf dem Chip.
+5. Markiere falsche automatische „fit“-Treffer und wähle „Recalculate
+   without selected fit points“. Der neue Lauf behält die Prüfpunkte.
+   Alternativ unter Layers → Layer stack and cell library eindeutige
+   manuelle Punkte ergänzen und neu berechnen. Bei örtlichen Problemen
+   den Referenzbereich im Hauptfenster heranzoomen und „Sample visible
+   area more densely“ wählen. Der gesamte Layer bleibt berücksichtigt.
+6. Erst „Activate selected run“ schaltet den geprüften Vorschlag ein.
+   Bei unzureichender Qualität bleibt die Schaltfläche gesperrt. Pro
+   Projekt ist ein Lauf aktiv. „Return to manual stack“ schaltet ihn ab.
+   Über „Saved runs“ kannst du frühere gültige Vorschläge wieder wählen.
+   „Export JSON“ sichert Transformationen, Messpunkte und Kennzahlen.
+7. Die Auswahl gilt für beteiligte Layer in der Überlagerung, Stack-
+   Vorschau, Zellsuche, Familienanalyse, registrierten Eingaben des Active-
+   Scanners und bei Via-Vorschlägen. Frühere Auswertungen bleiben erhalten.
+   Berechne sie mit dem neuen Stack bei Bedarf erneut. Explizite regionale
+   Ausrichtungen und „same_grid“ bleiben gesonderte Optionen. Änderungen
+   an Originaldateien, manuellen Ausrichtungen oder Referenzpunkten können
+   eine neue Berechnung erfordern.
+
+MCP für 1.20
+------------
+- start_precision_stack mit reference="Poly" und layers=["M1","M2","M3"].
+  Optional focus=[x,y,Breite,Höhe] für zusätzliche Messfenster.
+- Fortschritt mit get_analysis_job abrufen. get_precision_stack liefert
+  Kennzahlen, Punkte und die aktuelle selection.revision. Mit
+  get_precision_preview die Überlagerungen und Fehlerkarten prüfen.
+- refit_precision_stack mit job_id und excluded_ids startet eine neue
+  Berechnung ohne die gewählten automatischen fit-Treffer.
+- select_precision_stack mit job_id und expected_revision aus der aktuellen
+  Auswahl aktiviert einen geprüften Lauf. Eine leere job_id schaltet ihn ab.
+  map_stack_point rechnet Koordinaten um. preview_stack und
+  compare_layer_region zeigen die ausgerichteten Bilder.
 
 Netzvarianten und Hypothesen prüfen
 -----------------------------------

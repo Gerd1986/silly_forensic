@@ -50,7 +50,10 @@ def register(server, project, read, write, image_result):
         """List layer names, reference and calibration, anchors, templates, search cursors and revisions."""
         with read() as db:
             db.execute("BEGIN")
-            return state(db)
+            from precision_jobs import status
+            result = state(db)
+            result["precision"] = status(db, project)
+            return result
 
     @server.tool(annotations=writer)
     def configure_stack(

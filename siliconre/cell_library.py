@@ -84,7 +84,7 @@ def save_template(
     samples = {}
     for layer in layers:
         raw, covered, _ = render_region(
-            paths[layer], roi, max(64, w, h), frames[layer]["matrix"], native=True
+            paths[layer], roi, max(64, w, h), frames[layer], native=True
         )
         gray = np.rint(raw).astype(np.dtype(f"uint{bits[layer]}"))
         if not covered.all():
@@ -204,7 +204,7 @@ def tile_matches(paths, frames, t, job):
     scores = [[] for _ in ORIENTATIONS]
     coverage = [None for _ in ORIENTATIONS]
     for layer in t["layers"]:
-        gray, valid = search_window(paths[layer], roi, frames[layer]["matrix"])
+        gray, valid = search_window(paths[layer], roi, frames[layer])
         sample = pixels(t, layer)
         mask = np.ones_like(sample)
         for l, top_mask, mw, mh in t["excludes"].get(layer, []):
@@ -238,7 +238,8 @@ def tile_matches(paths, frames, t, job):
                 px + (tw - dx if orient in ("MX", "R180") else dx),
                 py + (th - dy if orient in ("MY", "R180") else dy),
             ]
-            native = np.linalg.solve(frames[pin["layer"]]["matrix"], [*point, 1])[:2]
+            from precision_geometry import point as source_point
+            native = source_point(frames[pin["layer"]], point)
             pins[label] = dict(layer=pin["layer"], reference_xy=point, source_xy=native.tolist())
         yield dict(
             template_id=t["id"],
@@ -338,7 +339,7 @@ def compare(db, project, key):
         ref = oriented(pixels(t, layer), hit["orientation"])
 
         img, mask, _ = render_region(
-            paths[layer], hit["roi"], max(64, *hit["roi"][2:]), frames[layer]["matrix"], native=True
+            paths[layer], hit["roi"], max(64, *hit["roi"][2:]), frames[layer], native=True
         )
         if ref.dtype == np.uint8 and metadata(paths[layer])["bits"] == 16:
             img = np.clip(np.rint(img / 256.0), 0, 255)

@@ -225,6 +225,8 @@ class AnalysisDock(QDockWidget):
 
     def new_alignment(self):
         v=self.window.viewer
+        if hasattr(v.overlay, "precision_frame"):
+            raise ValueError("Return to the manual stack before creating a regional alignment")
         if not v.overlay or not self.window.overlay_layer:
             raise ValueError('Choose and adjust an overlay first')
         self.save_dialog(dict(type='alignment',base_layer=self.window.current_layer,
@@ -267,14 +269,7 @@ class AnalysisDock(QDockWidget):
         self.active_region=None
         if not self.window.viewer.overlay or not self.window.overlay_layer:
             return
-        with self.window.db() as db:
-            from layer_alignment import load_alignment,alignment_parameters
-            from image_regions import layer_path
-            path=layer_path(db,self.window.project,self.window.overlay_layer)
-            try:values=alignment_parameters(load_alignment(db,self.window.current_layer,self.window.overlay_layer))
-            except ValueError:values=(0,0,0,1)
-        dx,dy,angle,scale=values
-        self.window.viewer.show_overlay(path,dx,dy,self.window.opacity.value()/100,angle,scale)
+        self.window.display_pair(self.window.overlay_layer)
 
     def save_drag(self, item):
         r=self.active_region

@@ -59,6 +59,9 @@ def render_region(path, rectangle, max_side=1024, matrix=None, native=False):
     """Return display uint8 or native-scale float32, coverage mask and metadata."""
     x, y, width, height = rectangle
     ow, oh = region_geometry(x, y, width, height, max_side)
+    frame = matrix if isinstance(matrix, dict) else None
+    if frame is not None:
+        matrix = frame["matrix"]
     matrix = np.eye(3) if matrix is None else np.asarray(matrix, dtype=float)
     if matrix.shape != (3, 3) or not np.isfinite(matrix).all():
         raise ValueError("Invalid alignment matrix")
@@ -68,6 +71,12 @@ def render_region(path, rectangle, max_side=1024, matrix=None, native=False):
     yy = y + (np.arange(oh, dtype=np.float64)+.5)*height/oh
     sx = inverse[0, 0]*xx[None, :] + inverse[0, 1]*yy[:, None] + inverse[0, 2]
     sy = inverse[1, 0]*xx[None, :] + inverse[1, 1]*yy[:, None] + inverse[1, 2]
+    if frame and frame.get("precision"):
+        from precision_geometry import sample
+        # Limit the temporary arrays for non-linear inversion.
+        for start in range(0, oh, 96):
+            sl = slice(start, start+96)
+            sx[sl], sy[sl] = sample(frame, xx[None, :], yy[sl, None])
     valid = (sx >= 0) & (sx < sw) & (sy >= 0) & (sy < sh)
     result = np.zeros((oh, ow), dtype=np.float32 if native else np.uint8)
     meta = {"rectangle": {"x": x, "y": y, "width": width, "height": height},
@@ -76,6 +85,9 @@ def render_region(path, rectangle, max_side=1024, matrix=None, native=False):
             "output_pixel_size_in_frame": [width/ow, height/oh],
             "covered_fraction": float(valid.mean()),
             "coordinates": "pixel edges; output centers at x+(column+0.5)*width/output_width, similarly y"}
+    if frame and frame.get("precision"):
+        meta["precision"] = frame["precision"]
+        meta["source_to_frame_note"] = "Affine component only. Apply the precision model for pixel mapping."
     if not valid.any():
         return result, valid, meta
     source_per_output = min(width/ow, height/oh) / math.hypot(matrix[0, 0], matrix[1, 0])

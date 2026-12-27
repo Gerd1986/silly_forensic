@@ -125,7 +125,7 @@ def get_structural_hdl(language: str = "verilog") -> str:
 def suggest_cross_layer_vias(base_layer: str, overlay_layer: str, tolerance_px: float = 10.0) -> list[dict]:
     """Read-only geometric via pairing suggestions based on saved layer alignment; unverified."""
     with connect() as db:
-        return suggest_via_pairs(db,base_layer,overlay_layer,tolerance_px)
+        return suggest_via_pairs(db,base_layer,overlay_layer,tolerance_px,PROJECT.current())
 
 @server.tool()
 def list_annotated_transistors() -> list[dict]:
@@ -196,7 +196,7 @@ def get_layer_info(layer: str) -> dict:
 @server.tool()
 def get_layer_alignment(base_layer: str, overlay_layer: str) -> dict:
     """Read saved overlay -> base translation, clockwise rotation and scale; handles reverse pairs.
-    Manual registration is provisional, not proof of feature correspondence.
+    This reads the manual pair for editing. Use get_precision_stack and map_stack_point for the active registration.
     """
     with visual_connect() as db:
         layer_path(db, PROJECT, base_layer)
@@ -242,7 +242,7 @@ def compare_layer_region(base_layer: str, overlay_layer: str,
                          max_side: int = 1024, opacity: float = .5,
                          alignment_id: str = ""):
     """Return base, aligned overlay and blended PNGs on ONE base-coordinate grid.
-    Applies the saved dx/dy, clockwise rotation and uniform scale, including reverse pairs.
+    Uses explicit regional alignment, else the active precision stack, else the saved pair.
     Requires saved alignment; never guesses identity for unaligned layers.
     Transparency marks absent coverage. Rough registration is insufficient to prove connectivity.
     """
@@ -257,7 +257,8 @@ def compare_layer_region(base_layer: str, overlay_layer: str,
             matrix, registration = research.region_matrix(
                 db, alignment_id, base_layer, overlay_layer, (x,y,width,height))
         else:
-            matrix = load_alignment(db, base_layer, overlay_layer)
+            from precision_geometry import pair
+            matrix = pair(db, PROJECT.current(), base_layer, overlay_layer) or load_alignment(db, base_layer, overlay_layer)
     rectangle = (x,y,width,height)
     base, bm, base_meta = render_region(base_path, rectangle, max_side)
     overlay, om, overlay_meta = render_region(overlay_path, rectangle, max_side, matrix)
@@ -603,6 +604,8 @@ register_stitch_jobs(server, PROJECT)
 register_analysis_jobs(server, PROJECT, _image_result)
 register_active_tools(server, PROJECT, _image_result)
 register_net_tools(server, PROJECT, _image_result)
+from precision_tools import register as register_precision_tools
+register_precision_tools(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":
