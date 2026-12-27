@@ -7,10 +7,10 @@ import math
 import cv2
 import numpy as np
 try:
-    from .roi_reader import read_gray_roi
+    from .roi_reader import binary_mask, read_gray_roi
     from . import analysis_store as store
 except ImportError:
-    from roi_reader import read_gray_roi
+    from roi_reader import binary_mask, read_gray_roi
     import analysis_store as store
 
 MAX_PIXELS = 2_000_000
@@ -77,11 +77,10 @@ def extract_paths(image_path, roi, threshold=0, min_area=20, invert=False):
     x,y,w,h=roi
     if x<0 or y<0 or w<1 or h<1 or w*h>MAX_PIXELS:
         raise ValueError(f'Tracing ROI must be positive and at most {MAX_PIXELS} native pixels')
-    if not isinstance(threshold,int) or not 0<=threshold<=255 or not isinstance(min_area,int) or min_area<1:
-        raise ValueError('Threshold must be 0..255 and min_area positive')
+    if not isinstance(threshold,int) or not 0<=threshold<=65535 or not isinstance(min_area,int) or min_area<1:
+        raise ValueError('Threshold must be in native units and min_area positive')
     gray=read_gray_roi(image_path,roi,max_pixels=MAX_PIXELS)
-    mode=cv2.THRESH_BINARY_INV if invert else cv2.THRESH_BINARY
-    used,mask=cv2.threshold(gray,threshold,255,mode|(cv2.THRESH_OTSU if threshold==0 else 0))
+    used,mask=binary_mask(gray, threshold, invert)
     count,labels,stats,_=cv2.connectedComponentsWithStats(mask,connectivity=8)
     keep=np.zeros(count,bool);keep[1:]=stats[1:,cv2.CC_STAT_AREA]>=min_area
     skeleton=thin_mask(keep[labels]);chains,graph=skeleton_chains(skeleton)
@@ -99,7 +98,7 @@ def extract_paths(image_path, roi, threshold=0, min_area=20, invert=False):
                            start_kind=kind(chain[0]),end_kind=kind(chain[-1]),
                            component_touches_roi_border=clipped,
                            length_px=sum(math.hypot(a[0]-b[0],a[1]-b[1]) for a,b in zip(points,points[1:]))))
-    return dict(roi=list(roi),threshold=float(used),min_area=min_area,invert=bool(invert),
+    return dict(roi=list(roi),source_bits=gray.dtype.itemsize*8,threshold=float(used),min_area=min_area,invert=bool(invert),
                 coordinate_convention='original source pixel centers; no resampling',
                 method='threshold / small-component filter / Zhang-Suen / maximal skeleton chains',
                 gap_bridging=False,electrically_verified=False,paths=result,

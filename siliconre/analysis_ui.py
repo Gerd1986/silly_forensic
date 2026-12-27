@@ -157,14 +157,16 @@ class AnalysisDock(QDockWidget):
         from trace_paths import extract_paths,save_paths
         from image_regions import layer_path
         x,y,w,h=self.visible_roi();roi=[int(x),int(y),int(w),int(h)]
-        threshold,ok=QInputDialog.getInt(self,'Trace paths','Threshold (0 = Otsu):',0,0,255)
+        from intensity import metadata
+        with self.window.db() as db:path=layer_path(db,self.window.project,self.window.current_layer)
+        bits=metadata(path)["bits"]
+        threshold,ok=QInputDialog.getInt(self,'Trace paths',f'Native {bits}-bit threshold (0 = Otsu):',0,0,(1<<bits)-1)
         if not ok:return
         polarity,ok=QInputDialog.getItem(self,'Trace paths','Conductor contrast:',
                                         ['Bright conductors','Dark conductors'],0,False)
         if not ok:return
         minimum,ok=QInputDialog.getInt(self,'Trace paths','Minimum segmented area (pixels):',20,1,2000000)
         if not ok:return
-        with self.window.db() as db:path=layer_path(db,self.window.project,self.window.current_layer)
         from PySide6.QtCore import QEventLoop
         from PySide6.QtWidgets import QApplication
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)

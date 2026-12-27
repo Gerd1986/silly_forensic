@@ -1,7 +1,7 @@
 try:
-    from .roi_reader import read_gray_roi
+    from .roi_reader import binary_mask, read_gray_roi
 except ImportError:
-    from roi_reader import read_gray_roi
+    from roi_reader import binary_mask, read_gray_roi
 """Experimental via-like circular feature proposals from a bounded SEM ROI."""
 import cv2
 import numpy as np
@@ -15,6 +15,23 @@ def detect_via_candidates(image_path, roi, min_radius=3, max_radius=30):
         raise ValueError("Invalid radius range")
     gray=read_gray_roi(image_path,(x,y,w,h))
     blurred = cv2.GaussianBlur(gray, (5,5), 1.2)
+    if gray.dtype == np.uint16:
+        # HoughCircles requires byte input. Segment at acquisition depth and
+        # fit closed contours in both polarities for high-depth images.
+        if int(blurred.max()) == int(blurred.min()):
+            return []
+        _, mask = binary_mask(blurred)
+        contours, _ = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        proposals = []
+        for contour in contours:
+            left, top, width, height = cv2.boundingRect(contour)
+            if left == 0 or top == 0 or left+width == w or top+height == h:
+                continue
+            (cx, cy), radius = cv2.minEnclosingCircle(contour)
+            if (min_radius <= radius <= max_radius + .001 and
+                    cv2.contourArea(contour) >= .72 * np.pi * radius**2):
+                proposals.append(dict(x=x+cx, y=y+cy, radius=radius))
+        return proposals
     circles = cv2.HoughCircles(blurred, cv2.HOUGH_GRADIENT, dp=1.2,
                               minDist=max(2*min_radius, 8), param1=110,
                               param2=22, minRadius=min_radius, maxRadius=max_radius)

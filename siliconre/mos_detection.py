@@ -1,7 +1,7 @@
 try:
-    from .roi_reader import read_gray_roi
+    from .roi_reader import binary_mask, read_gray_roi
 except ImportError:
-    from roi_reader import read_gray_roi
+    from roi_reader import binary_mask, read_gray_roi
 """Conservative experimental MOS candidates from aligned binary POLY and ACTIVE masks.
 
 Images must already be aligned and represent the same pixel coordinate system.
@@ -14,20 +14,14 @@ from PIL import Image, ImageOps
 def _binary(path, roi, polarity, threshold):
     x,y,w,h=roi
     gray=read_gray_roi(path,(x,y,w,h))
-    if threshold==0:
-        _,mask=cv2.threshold(gray,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)
-    else:
-        _,mask=cv2.threshold(gray,threshold,255,cv2.THRESH_BINARY)
-    if polarity=="dark":
-        mask=cv2.bitwise_not(mask)
-    elif polarity!="bright":
+    if polarity not in ("bright", "dark"):
         raise ValueError("Polarity must be bright or dark")
-    return mask
+    return binary_mask(gray, threshold, polarity == "dark")[1]
 
 def detect_mos_candidates(poly_path, active_path, roi, poly_polarity="bright",
                           active_polarity="bright", threshold=0, min_area=5):
     x,y,w,h=map(int,roi)
-    if w<1 or h<1 or w*h>12_000_000 or min_area<1 or not 0<=threshold<=255:
+    if w<1 or h<1 or w*h>12_000_000 or min_area<1 or not 0<=threshold<=65535:
         raise ValueError("Invalid ROI or threshold")
     poly=_binary(poly_path,(x,y,w,h),poly_polarity,threshold)
     active=_binary(active_path,(x,y,w,h),active_polarity,threshold)

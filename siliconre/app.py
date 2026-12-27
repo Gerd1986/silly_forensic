@@ -1,9 +1,15 @@
 """SiliconRE SEM delayering desktop viewer (prototype)."""
+import sys
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--analysis-worker":
+    from analysis_jobs import run_worker
+    run_worker(sys.argv[2])
+    sys.exit(0)
+
 from contextlib import closing, contextmanager
 import csv
 import json
 import sqlite3
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QPointF, QEventLoop
@@ -222,7 +228,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.15.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.17.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         self.current_layer = None
@@ -735,7 +741,14 @@ class MainWindow(QMainWindow):
         if width * height > 12000000:
             QMessageBox.warning(self, "ROI too large", "Zoom in to a region smaller than 12 megapixels")
             return
-        threshold, ok = QInputDialog.getInt(self, "Trace candidates", "Threshold (0 = Otsu):", 0, 0, 255)
+        from intensity import metadata
+        try:
+            bits = metadata(image_path)["bits"]
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(self, "Trace candidates", str(exc))
+            return
+        threshold, ok = QInputDialog.getInt(self, "Trace candidates",
+            f"Native {bits}-bit threshold (0 = Otsu):", 0, 0, (1 << bits) - 1)
         if not ok:
             return
         try:

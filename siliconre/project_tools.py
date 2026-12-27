@@ -28,7 +28,7 @@ def register(server, projects):
         """Show active project, available layers and configured project/source roots.
         Works even without an existing project.
         """
-        return dict(projects.describe(),server_version="1.15.0")
+        return dict(projects.describe(),server_version="1.17.0")
 
     @server.tool(annotations=reader)
     def list_projects(root: str = "", offset: int = 0, limit: int = 100) -> dict:

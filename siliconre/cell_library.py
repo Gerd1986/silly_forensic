@@ -6,6 +6,7 @@ import math
 import cv2
 import numpy as np
 from image_preview import image_size
+from intensity import metadata, window
 from image_regions import layer_path, png_bytes, render_region
 from logic_analysis import PINS, add_logic_cell
 import stack_model as stack
@@ -33,7 +34,7 @@ def oriented(array, orientation):
 
 def pixels(template, layer):
     data = base64.b64decode(template["samples"][layer])
-    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
 
 
 def public(template):
@@ -75,11 +76,17 @@ def save_template(
     if set(excludes) - set(layers):
         raise ValueError("Mask references an unselected layer")
     stack.lock(db)
-    meta, images = stack.preview(db, project, reference, layers, roi, max(64, w, h))
+    paths, frames, revision, _ = stack.resolve(db, project, reference, layers)
+    meta = dict(stack_revision=revision)
+    bits = {name: metadata(paths[name])["bits"] for name in layers}
     if expected_stack_revision is not None and meta["stack_revision"] != expected_stack_revision:
         raise ValueError("Stack changed since preview; inspect the registered layers again")
     samples = {}
-    for layer, gray, covered in images:
+    for layer in layers:
+        raw, covered, _ = render_region(
+            paths[layer], roi, max(64, w, h), frames[layer]["matrix"], native=True
+        )
+        gray = np.rint(raw).astype(np.dtype(f"uint{bits[layer]}"))
         if not covered.all():
             raise ValueError(f"{layer}: template falls outside coverage")
         mask = np.ones((h, w), bool)
@@ -99,6 +106,7 @@ def save_template(
         kind=kind,
         evidence=evidence,
         samples=samples,
+        sample_bits=bits,
         stack_revision=meta["stack_revision"],
     )
     return public(stack.put(db, "cell_templates", data, key, expected))
@@ -116,6 +124,10 @@ def start_search(db, project, template_id, roi=None, threshold=0.8):
     if w < tw or h < th:
         raise ValueError("Search area smaller than template")
     _, _, revision, _ = stack.resolve(db, project, t["reference"], t["layers"])
+    if "sample_bits" not in t and any(
+        metadata(layer_path(db, project, name))["bits"] == 16 for name in t["layers"]
+    ):
+        raise ValueError("Re-save this legacy template to capture native 16-bit samples")
     if revision != t["stack_revision"]:
         raise ValueError("Stack or source changed; recheck and save the template")
     cols = math.ceil((w - tw + 1) / TILE)
@@ -143,7 +155,10 @@ def masked_scores(gray, valid, template, mask):
     count = mask.sum()
     centered = (template.astype(np.float32) - float(template[mask > 0].mean())) * mask
     energy = float(np.sum(centered**2))
+    # Subtract the DC component first. At 32000 DN an uncentered float32
+    # square sum can lose all the variance of a weak 16-bit feature.
     image = gray.astype(np.float32)
+    image -= float(np.median(image[valid])) if valid.any() else 0.0
 
     def correlate(a, b):
         return cv2.matchTemplate(a, b, cv2.TM_CCORR)
@@ -173,7 +188,7 @@ def tile_matches(paths, frames, t, job):
     coverage = [None for _ in ORIENTATIONS]
     for layer in t["layers"]:
         gray, valid, _ = render_region(
-            paths[layer], roi, max(64, *roi[2:]), frames[layer]["matrix"]
+            paths[layer], roi, max(64, *roi[2:]), frames[layer]["matrix"], native=True
         )
         sample = pixels(t, layer)
         mask = np.ones_like(sample)
@@ -294,10 +309,16 @@ def compare(db, project, key):
     images = []
     for layer in t["layers"]:
         ref = oriented(pixels(t, layer), hit["orientation"])
-        images.append((layer + " template", ref, np.ones_like(ref, bool)))
+
         img, mask, _ = render_region(
-            paths[layer], hit["roi"], max(64, *hit["roi"][2:]), frames[layer]["matrix"]
+            paths[layer], hit["roi"], max(64, *hit["roi"][2:]), frames[layer]["matrix"], native=True
         )
+        img = np.rint(img).astype(ref.dtype)
+        if ref.dtype == np.uint16:
+            lo, hi = int(ref.min()), int(ref.max())
+            ref = window(ref, lo, max(hi, lo + 1))[0]
+            img = window(img, lo, max(hi, lo + 1))[0]
+        images.append((layer + " template", ref, np.ones_like(ref, bool)))
         images.append((layer + " match", img, mask))
     return hit, images
 

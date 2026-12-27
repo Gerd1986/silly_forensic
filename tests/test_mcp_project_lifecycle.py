@@ -154,13 +154,21 @@ class StitchQueueCancellationTests(unittest.TestCase):
             p=Path(projects.create("new")["project"])
             jobs=StitchJobs(projects)
             entered=threading.Event();proceed=threading.Event()
-            def controlled_import(db,project,folder,name,overlap,progress):
+            import analysis_jobs
+            workers=[]
+            def run_local(project):
+                thread=threading.Thread(target=analysis_jobs.run_worker,args=(project,))
+                thread.start()
+                workers.append(thread)
+            def controlled_import(db,project,folder,name,overlap,progress,on_publish=None):
                 entered.set()
                 if not proceed.wait(5):
                     raise RuntimeError("Test worker timed out")
                 progress(500,1000,"Checkpoint")  # cancellation must interrupt
                 raise AssertionError("Cancellation not checked")
-            with patch("stitch_jobs.runs.import_folder",side_effect=controlled_import):
+            with (patch.dict(os.environ, {"SILICONRE_SOURCE_ROOTS":str(source)}),
+                  patch("analysis_jobs.launch",side_effect=run_local),
+                  patch("analysis_jobs.runs.import_folder",side_effect=controlled_import)):
                 try:
                     first=jobs.start(str(source),"M1",None)
                     self.assertTrue(entered.wait(5))
@@ -169,6 +177,9 @@ class StitchQueueCancellationTests(unittest.TestCase):
                     self.assertTrue(jobs.cancel(first["job_id"])["cancel_requested"])
                 finally:
                     proceed.set()
+                for thread in workers:
+                    thread.join(10)
+                    self.assertFalse(thread.is_alive())
                 for _ in range(200):
                     if jobs.get(first["job_id"])["status"]=="cancelled":
                         break

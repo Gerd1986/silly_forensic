@@ -1,4 +1,11 @@
 """Local stdio MCP interface to saved project evidence and bounded image views."""
+import sys
+
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--analysis-worker":
+    from analysis_jobs import run_worker
+    run_worker(sys.argv[2])
+    sys.exit(0)
+
 import base64
 import json
 import math
@@ -364,7 +371,7 @@ def save_analysis_evidence(kind: str, geometry: list[dict], label: str = "",
 def preview_trace_paths(layer: str, x: int, y: int, width: int, height: int,
                         threshold: int = 0, min_area: int = 20, invert: bool = False) -> dict:
     """Read-only native-pixel conductor centerlines, not boxes or bounding-box links.
-    Threshold + thinning; no gap bridging. Splits at branches and retains loops.
+    Threshold in native 8/16-bit units (0 = Otsu) + thinning; no gap bridging. Splits at branches and retains loops.
     Returns ordered pixel-center vertices, junctions and ROI-clipping warnings.
     At most 2 million ROI pixels / 20,000 output vertices; use smaller crops for dense wiring.
     Image paths are unverified: neither physical contacts nor electrical nets are inferred.
@@ -585,11 +592,13 @@ from stitch_tools import register as register_stitch_tools
 from intensity_tools import register as register_intensity_tools
 from project_tools import register as register_project_tools
 from stitch_jobs import register as register_stitch_jobs
+from analysis_job_tools import register as register_analysis_jobs
 register_stack_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_stitch_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_intensity_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_project_tools(server, PROJECT)
 register_stitch_jobs(server, PROJECT)
+register_analysis_jobs(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":

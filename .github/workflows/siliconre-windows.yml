@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.15.0)'
+        description: 'Release tag (e.g. v1.17.0)'
         type: string
-        default: 'v1.15.0'
+        default: 'v1.17.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -51,9 +51,33 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item docs/MCP-Setup-DE.txt dist/SiliconRE-MCP/MCP-Setup-DE.txt
+          Copy-Item docs/MCP-Setup-DE.txt dist/SiliconRE/MCP-Setup-DE.txt
           Compress-Archive -Path dist/SiliconRE -DestinationPath SiliconRE-Windows-x64.zip
           Compress-Archive -Path dist/SiliconRE-MCP -DestinationPath SiliconRE-MCP-Windows-x64.zip
           Compress-Archive -Path dist/SiliconRE, dist/SiliconRE-MCP -DestinationPath SiliconRE-Bundle-Windows-x64.zip
+      - name: Check ZIP contents and write checksums
+        shell: pwsh
+        run: |
+          @'
+          from zipfile import ZipFile
+          from pathlib import Path
+          from hashlib import file_digest
+          archives = sorted(Path(".").glob("SiliconRE*-Windows-x64.zip"))
+          assert len(archives) == 3
+          with open("SHA256SUMS.txt","w",encoding="ascii") as out:
+              for path in archives:
+                  with ZipFile(path) as archive:
+                      paths = {p.replace(chr(92),"/") for p in archive.namelist()}
+                      assert archive.testzip() is None
+                      for name in ("SiliconRE", "SiliconRE-MCP"):
+                          if "Bundle" in path.name or path.name == name+"-Windows-x64.zip":
+                              assert name+"/"+name+".exe" in paths
+                              assert any(p.startswith(name+"/_internal/") for p in paths)
+                              assert name+"/MCP-Setup-DE.txt" in paths
+                  with open(path,"rb") as f:
+                      print(file_digest(f,"sha256").hexdigest()+"  "+path.name,file=out)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Invalid release archive" }
       - uses: actions/upload-artifact@v4
         with:
           name: SiliconRE-Windows-x64
@@ -61,84 +85,31 @@ jobs:
             SiliconRE-Windows-x64.zip
             SiliconRE-MCP-Windows-x64.zip
             SiliconRE-Bundle-Windows-x64.zip
+            SHA256SUMS.txt
       - name: Validate release tag
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.15.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.17.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.15.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.17.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.15.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.17.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE v1.15.0 preview.
-          - New MCP project creation, validated opening, listing and active project status without a pre-existing SQLite database
-          - Configurable project/source roots and paginated native image metadata
-          - Single-worker background stitching queue with status, cancellation checkpoints and fixed per-job project target
-          - Combined portable Windows ZIP plus separate GUI and MCP ZIPs, including German MCP setup instructions
-          - Cloud connection still requires an authorized MCP client or tunnel; queue IDs are process-local
-          - Native 8/16-bit grayscale analysis, histogram stretching, window/gamma/CLAHE and false color
-          - Native ROI statistics, exact pixel values, paginated histograms and intensity profiles over MCP
-          - Fixed global chip-viewer window and separately reviewable well/active/gate candidate outlines
-          - Uint16 grayscale tile-grid mosaics without premature display quantization; high-depth registration
-          - Legacy automatic detection still uses its existing 8-bit thresholds; candidate labels need independent review
-          - Independent seam windows, held-out tests and versioned BigTIFF output in GUI and MCP
-          - Tile-local fit/check landmarks and registered multilayer previews
-          - Masked standard-cell templates, mirrored chip searches and visual pin review
-          - Shared GUI/MCP revisions, persistent scan progress and guarded netlist promotion
-          - Click reference/control pairs in independent source views; compute local similarity/affine fits
-          - Two/three-layer contact-review details with crop hashes, revision guards and saved review decisions
-          - MCP contact-detail images and guarded review writes using the same GUI workflow
-          - Native-pixel centerline paths with branch/loop topology, ROI-clipping flags and MCP preview/write tools
-          - Reversible MCP writes for regional registration, points, traces and cross-layer contact evidence
-          - Independent check-point residuals, similarity/affine fitting and strict regional image bounds
-          - Shared GUI/MCP research dock with source-coordinate evidence and review status
-          - Persistent guarded undo/redo, stale-update protection and JSON export
-          - Pointer, point-marker and hand-overlay mouse tools with explicit active state
-          - Drag overlay translation saved on release; Escape exits modes or cancels a drag
-          - Manual overlay translation, clockwise rotation and uniform scale with live preview
-          - Bounded MCP overview, region and aligned comparison PNG tools with coordinate metadata
-          - Read-only visual screening grid and transform-aware via pairing
-          - Grouped menus and compact quick-access toolbar
-          - Global annotation clear with confirmation, SQLite backup and atomic rollback
-          - SEM viewer, annotations and project database
-          - Editable trace candidates, review status, resizing and CSV export
-          - Manual visual links between accepted candidates and JSON net-group export
-          - Experimental via-like circular feature detection, review, JSON export and MCP access
-          - Manual cross-layer via-to-trace connectivity and reconstructed net groups
-          - Registration-aware via pairing proposals requiring human confirmation
-          - Structural Verilog and VHDL exports with manually annotated MOS primitives
-          - User-annotated NMOS/PMOS G/D/S/B terminal mapping and SPICE export
-          - Experimental POLY/ACTIVE crossing detector with human review and MCP access
-          - Multi-protocol debug-port evidence analyzer (JTAG, SWD, cJTAG, UART, SPI, I2C, SWIM, BDM, Nexus)
-          - Manually annotated logic cells and DFF clock/shift-chain structural hypotheses
-          - Automatic overlapping SEM image stitching into one TIFF mosaic per layer
-          - Memory-bounded, box-averaged BigTIFF previews for overlay alignment
-          - Shared pixel sampling and padding for differently sized layer mosaics
-          - Correct BigTIFF overview row layout and two-axis pyramid sampling
-          - Display buffer validation and smooth fractional minification
-          - FEI/Apreo TIFF stage-coordinate and pixel-size calibration (XML tag 34683)
-          - SEM noise suppression and bounded image refinement with robust stage priors
-          - Progress and cancellation for large tile-grid imports
-          - Whole-area intensity/detail correlation instead of narrow edge-strip matching
-          - Shared acquisition grid steps, calibrated standard TIFF positions, known overlap input
-          - Overlap-aware Tile_ROW-COL stitching with original-resolution refinement and quality checks
-          - Recorded tile positions, overlap scores, ambiguity rejection and global grid consistency
-          - Disk-backed BigTIFF assembly for multi-gigapixel SEM mosaics
-          - Memory-mapped virtual pyramid viewer for giant TIFF images
-          - BigTIFF-safe bounded ROI reading for trace, via and MOS detection
-          - MCP access to annotated transistor netlists
-          - MCP tools for manual links and connected groups
-          - Layer overlay and manual/automatic translation registration
-          - Zoom-dependent TIFF rendering and optional libvips reader
-          - Separate portable Windows MCP server executable with trace candidate queries
-          
-          Experimental preview. Validate with your own SEM images.
+          SiliconRE 1.17.0 combines the native scanner and the persistent analysis queue.
+          - Portable GUI and stdio MCP server, together in the Bundle ZIP or as separate packages
+          - Registered cell families with native mean, median, MAD, support, masked contrasts and profile controls
+          - Native 8/16-bit trace, via, MOS mask and template processing
+          - Local per-project worker for stitching, cell searches, family analysis and histogram batches
+          - Saved checkpoints and results across disconnects, pause, cancellation and restart
+          - German instructions in the portable distribution. Extract both folders with their own _internal directory.
+          Experimental preview. Inspect image candidates before making physical or electrical assignments.
+          Interrupted mosaic assembly restarts from the source tiles.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8
           gh release view "$env:TAG" *> $null
@@ -146,5 +117,5 @@ jobs:
             Write-Host "Release $env:TAG already exists; skipping duplicate publication"
             exit 0
           }
-          gh release create "$env:TAG" SiliconRE-Windows-x64.zip SiliconRE-MCP-Windows-x64.zip SiliconRE-Bundle-Windows-x64.zip --target "${{ github.sha }}" --title "SiliconRE $env:TAG" --notes-file release-notes.md --prerelease
+          gh release create "$env:TAG" SiliconRE-Windows-x64.zip SiliconRE-MCP-Windows-x64.zip SiliconRE-Bundle-Windows-x64.zip SHA256SUMS.txt --target "${{ github.sha }}" --title "SiliconRE $env:TAG" --notes-file release-notes.md --prerelease
           if ($LASTEXITCODE -ne 0) { throw "Release publication failed" }

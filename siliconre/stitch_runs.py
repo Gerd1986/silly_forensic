@@ -29,7 +29,7 @@ def layer_name_available(db, name):
         raise ValueError("Layer name already exists")
 
 
-def publish_files(db, project, name, build, commit=None):
+def publish_files(db, project, name, build, commit=None, on_publish=None):
     """Build privately; publish the TIFF and sidecar together by one directory rename."""
     layer_name_available(db, name)
     directory = Path(project) / "stitched_layers"
@@ -49,22 +49,19 @@ def publish_files(db, project, name, build, commit=None):
         db.execute("INSERT INTO layers(name,path) VALUES(?,?)", (name, str(image)))
         if commit:
             commit(image)
+        result = dict(layer=name, image=str(image), manifest=str(image.with_suffix(".sources.json")),
+                      size=data["size"],review_required_edges=data.get("review_required_edges",0))
+        if on_publish:
+            on_publish(db,result)
         staging.rename(dest)
         try:
             db.commit()
         except BaseException:
             dest.rename(staging)
             raise
-    return dict(
-        layer=name,
-        image=str(image),
-        manifest=str(image.with_suffix(".sources.json")),
-        size=data["size"],
-        review_required_edges=data.get("review_required_edges", 0),
-    )
+    return result
 
-
-def import_folder(db, project, folder, name, overlap=None, progress=None):
+def import_folder(db, project, folder, name, overlap=None, progress=None, on_publish=None):
     paths = images_in_folder(folder, False)
     if len(paths) < 2:
         raise ValueError("Choose a folder with at least two named grid tiles")
@@ -73,6 +70,7 @@ def import_folder(db, project, folder, name, overlap=None, progress=None):
         project,
         name,
         lambda output: stitch_tile_grid(paths, output, overlap=overlap, progress=progress),
+        on_publish=on_publish,
     )
 
 

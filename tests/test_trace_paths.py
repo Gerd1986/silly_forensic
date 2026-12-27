@@ -63,7 +63,7 @@ class TracePathTests(unittest.TestCase):
         r=self.extract(a,[20,20,40,60])
         self.assertTrue(r['paths'][0]['component_touches_roi_border'])
         with self.assertRaises(ValueError):extract_paths('not-read',[0,0,2000,2000])
-        with self.assertRaises(ValueError):extract_paths('not-read',[0,0,20,20],threshold=300)
+        with self.assertRaises(ValueError):extract_paths('not-read',[0,0,20,20],threshold=65536)
 
     def test_single_pixel_graph_does_not_invent_edges(self):
         a=np.zeros((5,5),bool);a[2,2]=True
