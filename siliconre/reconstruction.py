@@ -5,13 +5,18 @@ electrical proof. HDL contains disconnected wire/signal declarations, no gates.
 """
 import json
 try:
+    from . import net_history
+    from .project_schema import ensure_trace_schema
     from .netgraph import ensure_net_schema
     from .vias import ensure_via_schema
 except ImportError:  # direct-script PyInstaller entrypoint
+    import net_history
+    from project_schema import ensure_trace_schema
     from netgraph import ensure_net_schema
     from vias import ensure_via_schema
 
 def ensure_schema(db):
+    ensure_trace_schema(db)
     ensure_net_schema(db)
     ensure_via_schema(db)
     db.execute("""CREATE TABLE IF NOT EXISTS via_trace_links (
@@ -39,7 +44,10 @@ def connect_vias(db, a, b):
         raise ValueError("Both vias must be accepted and belong to different layers")
     db.execute("INSERT OR IGNORE INTO via_layer_links(via_a,via_b) VALUES (?,?)",(a,b))
 
-def reconstruct(db):
+def reconstruct(db, edges=None):
+    """Checkpoint stable project net identities in the caller's transaction."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     ensure_schema(db)
     nodes = {}
     for ident,layer in db.execute("SELECT id,layer FROM trace_candidates WHERE status='accepted'"):
@@ -55,6 +63,8 @@ def reconstruct(db):
     def union(a,b):
         if a in parent and b in parent:
             parent[root(a)] = root(b)
+            if edges is not None:
+                edges.append((a,b))
     for layer,a,b in db.execute("SELECT layer,source_id,target_id FROM candidate_links"):
         if nodes.get(("t",a),{}).get("layer")==layer and nodes.get(("t",b),{}).get("layer")==layer:
             union(("t",a),("t",b))
@@ -68,8 +78,7 @@ def reconstruct(db):
     for k in nodes:
         groups.setdefault(root(k),[]).append(nodes[k])
     ordered=sorted(groups.values(),key=lambda group: sorted((n["kind"],n["id"]) for n in group)[0])
-    return [{"name":f"net_{i:04d}","members":sorted(group,key=lambda n:(n["layer"],n["kind"],n["id"]))}
-            for i,group in enumerate(ordered,1)]
+    return net_history.sync(db,ordered)
 
 def export_json(db):
     return json.dumps({"electrically_verified":False,

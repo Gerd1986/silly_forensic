@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.18.0)'
+        description: 'Release tag (e.g. v1.19.0)'
         type: string
-        default: 'v1.18.0'
+        default: 'v1.19.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -37,7 +37,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
-      - name: Test packaged desktop on a synthetic 16-bit gate
+      - name: Test packaged desktop on a 16-bit gate and two net variants
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
@@ -97,26 +97,27 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.18.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.19.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.18.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.19.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.18.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v1.19.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 1.18.0 adds automatic Active and transistor candidate detection to the desktop and MCP.
-          - Download SiliconRE-Bundle-Windows-x64.zip for both applications. Extract both folders with their own _internal directories.
-          - Open Analysis → Active and transistor scanner... and select a Poly crop or the median of a registered cell family.
-          - Infer OD from native 8/16-bit contrast or add registered Active, contact and well masks.
-          - Inspect through-crossings, bank samples and local contact hints. Export JSON, PNG or NPZ.
-          - Use start_active_scan, list_active_candidates, get_active_preview and review_active_candidate over MCP.
-          - Saved jobs resume per region. Reviews are undoable and leave the netlist unchanged.
-          Experimental preview. Image contrast alone cannot establish doping or connectivity. Check proposals independently.
-          German setup instructions and the project worker are included. Separate packages and SHA256SUMS.txt are also available.
+          SiliconRE 1.19.0 adds stable net IDs, parallel netlists and hypothesis checks in the desktop and MCP.
+          - Download SiliconRE-Bundle-Windows-x64.zip for the desktop and MCP. Extract the complete archive to a new directory.
+          - Back up existing projects. The first reconstruction establishes a baseline for persistent accepted net IDs.
+          - Start from a saved 1.18 Active scan or accepted traces and vias. Open Analysis → Net variants and hypotheses...
+          - Compare connected and separated regions, alternate contact assignments, transistor types and output polarity.
+          - Fork independent model revisions and record observations. Inspect the image location that best separates the remaining models.
+          - Use create_net_study, compare_net_variants, get_net_variant_preview and get_net_history over MCP.
+          - JSON export includes model assumptions. The accepted project graph stays separate.
+          Experimental structural analysis. Electrical behavior, doping and pin roles require independent verification. No circuit simulation.
+          German instructions, separate Windows packages and SHA256SUMS.txt are included in this release.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8
           gh release view "$env:TAG" *> $null

@@ -2,11 +2,86 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.18.0 · automatic Active and transistor detection
+## SiliconRE 1.19.0 · net variants, persistent net IDs and hypothesis checks
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.18.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.19.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Compare competing netlists
+
+Back up the project before upgrading. Existing 1.18 Active scans remain usable.
+Choose **Analysis → Net variants and hypotheses…** or **Net variants…** in the
+Active scanner. Select a saved region, give the study a name and click **Create A / B**.
+Alternatively pick **Accepted traces and vias**. The first reconstruction establishes
+the baseline for the accepted graph's persistent IDs. Older changes cannot be recovered.
+
+- A uses the proposed image links and the first contact assignment, or the accepted
+  links when starting from the manual graph. B opens those links and leaves contacts
+  unassigned. Both are starting points. A study never writes links to the accepted graph.
+- Each scan device has a gate G and two unnamed banks A and B. Rejected transistors
+  and transistors on rejected OD regions are omitted. Four-connected components of
+  Poly and of Active with Poly removed yield possible shared gates and diffusion.
+  A tree of local links represents each group. Samples touching only at a corner
+  stay separate. Compact spots are tentative contacts. A nearby bank is a choice,
+  not proof of electrical continuity.
+- Select a question and an answer. Enter a reason and use **Save revision** or
+  **Fork variant…**. To isolate one uncertainty, fork A and change a single link.
+  Use **Add question…** for another terminal pair or an output polarity. A/B,
+  contact, polarity and device-type choices remain independent hypotheses.
+- **Record observation** evaluates an independently checked result against all models.
+  A contrary result or a second path across an asserted separation flags a conflict.
+  Open choices stay open. To withdraw a result, select **Withdraw observation** and
+  explain why. Earlier observations and revisions remain in the project.
+- **Best inspection site** zooms to a question with the largest predicted information
+  gain. An unmarked grayscale view is available for comparison. Markers are guides
+  to source coordinates. A cross-layer link is shown in its first terminal's layer.
+  The score uses the entropy in bits of distinct, explicit predictions, multiplied
+  by their coverage among non-conflicting models, each weighted equally. A zero
+  score cannot separate the remaining models. Scores are not accuracy estimates.
+- **Netlist and revisions** shows terminals, device hypotheses and checks. Export
+  a single netlist or the comparison as JSON. Explicit historical revisions use
+  the question and observation set at the time of saving. The latest view applies
+  current evidence. A changed input or candidate review marks the study stale.
+  Start a new study for the changed data. No electrical simulation runs in 1.19.
+
+**Identity and scope.** The accepted graph keeps project-local IDs like net_0001.
+An unrelated insertion or removal cannot renumber other nets. Upon merging, the
+oldest participating anchor survives. The history records absorbed IDs, predecessors,
+successors and revision numbers. Splitting a group restores former anchors when
+possible and assigns fresh IDs to new fragments. The GUI checkpoints membership
+changes. list_reconstructed_nets also checkpoints older databases or external edits.
+Clearing annotations removes studies and identity history after the normal backup.
+Within a study use the study ID plus the terminal or net ID. A model net retains its
+anchor and lists aliases on merge. The same T1.A in another scan is a different sample.
+
+#### MCP workflow for 1.19
+
+Use the IDs, choices and revisions returned by the tools. Arguments below illustrate
+a study where the first differing question is a diffusion link.
+
+```python
+create_net_study(name="Cell comparison", job_id="active-job-id", index=0)
+list_net_studies()
+get_net_study(study_id="study-id", section="questions")
+compare_net_variants(study_id="study-id")
+get_net_variant_preview(study_id="study-id", question_id="Q1", mode="plain")
+save_net_variant(study_id="study-id", variant_id="variant-A-id", expected_revision=1,
+                 changes={"Q1":"apart"}, fork_name="C", note="Check a single break")
+add_net_question(study_id="study-id", expected_revision=1, kind="polarity",
+                 terminals=["T1.B"], note="Check output polarity")
+record_net_observation(study_id="study-id", expected_revision=2, question_id="Q1",
+                       answer="join", note="Independent image shows continuous diffusion")
+get_net_variant(study_id="study-id", variant_id="variant-A-id", section="devices")
+get_net_history(net_id="net_0001")
+```
+
+Omit job_id for a study of the accepted graph. Up to 32 models can coexist per study.
+Compare selected models by passing variant_ids in the desired order. Merges and splits
+refer to the first model. A study revision protects shared questions and observations.
+Saving or forking requires the current variant revision. An empty answer reopens a
+model choice or withdraws an observation. Include a reason. Results are paged by offset
+and limit. A study supports up to 8192 terminals and 12000 structural questions.
 
 ### Detect Active regions and transistor candidates
 

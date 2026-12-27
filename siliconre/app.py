@@ -228,7 +228,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.18.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.19.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -300,6 +300,7 @@ class MainWindow(QMainWindow):
             ("Native intensity analysis...", self.open_intensity_analysis),
             ("Cell scanner and background jobs...", self.open_analysis_jobs),
             ("Active and transistor scanner...", self.open_active_scanner),
+            ("Net variants and hypotheses...", self.open_net_variants),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
@@ -313,7 +314,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner..."},
+            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner...", "Net variants and hypotheses..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -352,6 +353,18 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_net_variants(self):
+        if not self.project:
+            QMessageBox.information(self, "Net variants", "Open a project first")
+            return
+        from net_ui import VariantDialog
+        try:
+            dialog = VariantDialog(self)
+            dialog.exec()
+            dialog.deleteLater()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Net variants", str(exc))
 
     def open_active_scanner(self, key=""):
         if not self.project:
@@ -422,7 +435,7 @@ class MainWindow(QMainWindow):
             self, "Clear all annotations",
             "Delete ALL annotations on ALL layers?\n\n"
             "This removes markers, trace/via/MOS candidates (including accepted and rejected), "
-            "manual links, transistor annotations, logic cells, cell templates, searches, matches and research evidence.\n"
+            "manual links, transistor annotations, logic cells, cell templates, searches, matches, net histories, variant studies and research evidence.\n"
             "Images, layers and global/regional alignments are kept.\n"
             "A database backup is created first; restore clear-all from that backup.\n"
             "Research undo/redo history is disabled across clear-all.",
@@ -468,6 +481,8 @@ class MainWindow(QMainWindow):
             return
         with self.db() as db:
             ensure_alignment_schema(db)
+            ensure_schema(db)
+            reconstruct(db)
         self.refresh_layers()
 
     def refresh_layers(self):
@@ -807,6 +822,7 @@ class MainWindow(QMainWindow):
             db.execute("UPDATE trace_candidates SET x=?,y=?,width=?,height=?,status=? WHERE id=? AND layer=?",
                        (item.pos().x(), item.pos().y(), item.rect().width(), item.rect().height(),
                         item.status, item.row_id, item.layer))
+            reconstruct(db)
         self.refresh_link_lines()
 
     def review_selected(self, status):
@@ -822,6 +838,7 @@ class MainWindow(QMainWindow):
                 db.execute("DELETE FROM candidate_links WHERE layer=? AND (source_id=? OR target_id=?)", (item.layer, item.row_id, item.row_id))
                 db.execute("DELETE FROM trace_candidates WHERE id=? AND layer=?", (item.row_id, item.layer))
                 self.viewer.scene_.removeItem(item)
+            reconstruct(db)
         self.refresh_link_lines()
 
     def resize_selected(self):
@@ -888,6 +905,7 @@ class MainWindow(QMainWindow):
         try:
             with self.db() as db:
                 add_link(db, self.current_layer, items[0].row_id, items[1].row_id)
+                reconstruct(db)
             self.refresh_link_lines()
             self.statusBar().showMessage("Manual connection saved (not electrically verified)")
         except ValueError as exc:
@@ -903,6 +921,7 @@ class MainWindow(QMainWindow):
             ensure_net_schema(db)
             db.execute("DELETE FROM candidate_links WHERE layer=? AND source_id=? AND target_id=?",
                        (self.current_layer, a, b))
+            reconstruct(db)
         self.refresh_link_lines()
         self.statusBar().showMessage("Manual connection removed")
 
@@ -983,6 +1002,7 @@ class MainWindow(QMainWindow):
         with self.db() as db:
             db.execute("UPDATE via_candidates SET status=? WHERE id=? AND layer=?",
                        (status, selected["id"], self.current_layer))
+            reconstruct(db)
         self.show_vias()
 
     def export_vias(self):
@@ -1018,6 +1038,7 @@ class MainWindow(QMainWindow):
         try:
             with self.db() as db:
                 associate_via_trace(db,int(via),int(trace))
+                reconstruct(db)
             self.statusBar().showMessage("Manual via-to-trace association saved")
         except ValueError as exc:
             QMessageBox.warning(self,"Association",str(exc))
@@ -1043,6 +1064,7 @@ class MainWindow(QMainWindow):
         try:
             with self.db() as db:
                 connect_vias(db,a,b)
+                reconstruct(db)
             self.statusBar().showMessage("Manual cross-layer via link saved; electrical continuity unverified")
         except ValueError as exc:
             QMessageBox.warning(self,"Cross-layer via",str(exc))
@@ -1432,6 +1454,14 @@ def main():
                     scanner.report["counts"]["transistors"] != 1 or not scanner.view.scene().items()):
                 raise RuntimeError("The Active scanner failed the 16-bit installation test")
             scanner.close()
+            from net_ui import VariantDialog
+            studies = VariantDialog(window, key)
+            studies.create()
+            studies.show()
+            app.processEvents()
+            if studies.questions.rowCount() < 1 or len(studies.models) != 2 or not studies.view.roi:
+                raise RuntimeError("The net variant comparison failed to initialize")
+            studies.close()
             window.close()
         return
     window.show()

@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.18.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v1.19.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,71 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.18.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.19.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Netzvarianten und Hypothesen prüfen
+-----------------------------------
+1. Im Active-Scanner einen fertigen Ausschnitt wählen und „Net variants…“
+   öffnen. Vorhandene Scans aus 1.18 bleiben nutzbar. Alternativ unter
+   Analysis → Net variants and hypotheses... die bestätigten Leiterbahnen
+   und Vias mit „Accepted traces and vias“ als Ausgangspunkt wählen.
+2. „Create A / B“ erzeugt zwei Modelle. A übernimmt vorgeschlagene
+   Verbindungen und die erste Kontaktzuordnung. B trennt diese Verbindungen
+   und lässt Kontakte offen. Beide bleiben vom bestätigten Netz getrennt.
+   T1.G bezeichnet das Gate, T1.A und T1.B die beiden Diffusionsseiten.
+   Daraus ergibt sich noch keine Source- oder Drain-Zuordnung.
+3. Links eine Frage und rechts das Ausgangsmodell wählen. Bei einer
+   Verbindung bedeutet „join“ verbunden und „apart“ getrennt. „Open“ lässt
+   die Entscheidung offen. Eine Begründung eintragen und „Fork variant…“
+   wählen. So kannst du z. B. in C eine einzelne Verbindung trennen oder
+   in D einen Kontakt anders zuordnen. Über „Add question…“ lässt sich
+   auch ein direkter oder invertierter Ausgang vergleichen.
+4. „Save revision“ speichert einen neuen Stand unter derselben Varianten-ID.
+   In „Netlist and revisions“ stehen auch frühere Stände zur Verfügung.
+   „Export comparison…“ und „Export netlist…“ speichern JSON-Dateien.
+5. „Best inspection site“ zeigt eine Prüfstelle, an der noch mögliche
+   Modelle unterschiedliche Ergebnisse erwarten. Der gelbe Ring markiert
+   den Prüfpunkt. Die Linien dienen als Orientierung. Mit „Grayscale
+   without marks“ lässt sich die Stelle ohne Markierungen prüfen.
+   Der Wert „Score“ beschreibt die Trennschärfe zwischen den Annahmen,
+   keine Wahrscheinlichkeit für die Richtigkeit eines Schaltungsmodells.
+6. Nur unabhängig geprüfte Befunde unter „Record observation“ mit einer
+   Notiz speichern. Die Prüfung gilt für alle Modelle. Ein Widerspruch
+   bleibt sichtbar. „Withdraw observation“ nimmt einen Befund mit
+   Begründung zurück. Geänderte Quellen und Bewertungen erfordern für
+   weitere Bearbeitungen eine neue Studie. Die früheren Stände bleiben
+   lesbar. Die elektrische Simulation ist in 1.19 noch nicht enthalten.
+
+„Accepted net history“ zeigt die dauerhaften IDs der bestätigten Netze.
+Die erste Rekonstruktion ab 1.19 legt den Ausgangsstand fest. Ältere
+Änderungen lassen sich daraus nicht nachträglich ermitteln. Bei einer
+Zusammenführung bleibt die älteste beteiligte ID erhalten. Eine spätere
+Trennung kann frühere IDs wiederherstellen. „Clear all annotations“ löscht
+auch die Studien und Netz-Historie nach der Projektsicherung.
+
+MCP für 1.19
+------------
+Die folgenden IDs, Entscheidungen und Versionsnummern sind Beispiele.
+create_net_study(name="Zellvergleich", job_id="Active-Auftrags-ID", index=0)
+list_net_studies()
+get_net_study(study_id="Studien-ID", section="questions")
+compare_net_variants(study_id="Studien-ID")
+get_net_variant_preview(study_id="Studien-ID", question_id="Q1", mode="plain")
+save_net_variant(study_id="Studien-ID", variant_id="Varianten-ID",
+                 expected_revision=1, changes={"Q1":"apart"},
+                 fork_name="C", note="Einzelne Verbindung prüfen")
+get_net_variant(study_id="Studien-ID", variant_id="Varianten-ID", section="nets")
+list_reconstructed_nets()
+get_net_history(net_id="net_0001")
+
+save_net_variant benötigt die aktuelle Revision der Variante.
+add_net_question und record_net_observation benötigen die Revision der
+Studie. Bei einem Konflikt die Daten neu einlesen. Für Netzbezeichnungen
+aus einer Studie immer die Studien-ID mitführen. Im MCP beginnt die
+Nummerierung der Bildausschnitte bei 0, im Programm bei 1.
 
 Weiterarbeiten bei getrenntem Chat
 ----------------------------------

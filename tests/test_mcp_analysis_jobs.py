@@ -76,7 +76,7 @@ class DurableMCPTests(unittest.TestCase):
             try:
                 async with stdio_client(params) as streams, ClientSession(*streams) as client:
                     await client.initialize()
-                    self.assertEqual((await call("get_active_project"))["server_version"], "1.18.0")
+                    self.assertEqual((await call("get_active_project"))["server_version"], "1.19.0")
                     batch = await call(
                         "start_analysis_job",
                         kind="histogram",

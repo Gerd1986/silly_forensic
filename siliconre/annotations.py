@@ -8,6 +8,7 @@ from uuid import uuid4
 
 # Children first; do not reset IDs, to avoid reusing externally referenced IDs.
 ANNOTATION_TABLES = (
+    "variant_versions", "net_studies", "net_versions", "net_roots", "net_members",
     "cell_search_hits", "cell_instances", "cell_searches", "cell_templates",
     "logic_pins", "logic_cells", "mos_devices", "via_trace_links",
     "via_layer_links", "candidate_links", "mos_candidates",

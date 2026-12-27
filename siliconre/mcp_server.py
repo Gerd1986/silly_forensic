@@ -107,7 +107,7 @@ def list_via_candidates(layer: str, status: str = "") -> list[dict]:
 
 @server.tool()
 def list_reconstructed_nets() -> list[dict]:
-    """Read cross-layer graph nets derived only from manually accepted connections."""
+    """Checkpoint stable net IDs and read the cross-layer graph of accepted links."""
     with connect() as db:
         return reconstruct(db)
 
@@ -594,6 +594,7 @@ from project_tools import register as register_project_tools
 from stitch_jobs import register as register_stitch_jobs
 from analysis_job_tools import register as register_analysis_jobs
 from active_tools import register as register_active_tools
+from net_tools import register as register_net_tools
 register_stack_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_stitch_tools(server, PROJECT, visual_connect, connect, _image_result)
 register_intensity_tools(server, PROJECT, visual_connect, connect, _image_result)
@@ -601,6 +602,7 @@ register_project_tools(server, PROJECT)
 register_stitch_jobs(server, PROJECT)
 register_analysis_jobs(server, PROJECT, _image_result)
 register_active_tools(server, PROJECT, _image_result)
+register_net_tools(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":
