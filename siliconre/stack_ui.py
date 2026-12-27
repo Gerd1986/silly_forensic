@@ -471,7 +471,7 @@ class StackDialog(QDialog):
         layers = existing["layers"] if existing else self.layers()
         roi = existing["roi"] if existing else visible(self.window, base)
         with self.window.db() as db:
-            meta, frames = stack.preview(db, self.project, base, layers, roi)
+            meta, frames = stack.preview(db, self.project, base, layers, roi, stretch=True)
         editor = TemplateEditor(self, base, layers, roi, frames, existing)
         if editor.exec():
             if not editor.footprint:

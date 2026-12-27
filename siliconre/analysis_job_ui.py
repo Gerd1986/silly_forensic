@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QSpinBox,
+    QScrollArea,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -146,9 +147,10 @@ class FamilyView(QWidget):
         for title, view, (label, image, mask) in zip(self.titles, self.views, frames):
             title.setText(label)
             view_image(view, image, mask, [0, 0, w, h])
+        cell = result["cells"][index]
         self.summary.setText(
             f"{plan['layer']}   •   {plan['bits']}-bit   •   {len(result['cells'])} cells   •   "
-            f"{100 * result['coverage']:.1f}% majority coverage   •   {result['review_count']} green review points. "
+            f"Offset {cell['offset']} px   •   {100 * result['coverage']:.1f}% majority coverage   •   {result['review_count']} green review points. "
             "Amber points lack repetition or a localized response. Check original layers before labeling."
         )
         self.values.setText(
@@ -200,7 +202,7 @@ class AnalysisJobsDialog(QDialog):
         super().__init__(window)
         self.window = window
         self.project = window.project
-        self.resize(1120, 760)
+        self.resize(1120, 715)
         self.setWindowTitle("Cell scanner and background jobs")
         root = QVBoxLayout(self)
         self.tabs = QTabWidget()
@@ -214,9 +216,13 @@ class AnalysisJobsDialog(QDialog):
         split = QSplitter()
         layout.addWidget(split)
         settings = QWidget()
-        split.addWidget(settings)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(settings)
+        scroll.setMinimumWidth(310)
+        split.addWidget(scroll)
         left = QVBoxLayout(settings)
-        left.setContentsMargins(0, 0, 8, 0)
+        left.setContentsMargins(6, 6, 6, 6)
         search = QGroupBox("1   Find repeated cells")
         left.addWidget(search)
         form = QFormLayout(search)
@@ -241,6 +247,13 @@ class AnalysisJobsDialog(QDialog):
         self.limit = number(2, 64, 32)
         self.pitch = number(4, 128, 22)
         self.margin = number(0, 20, 0)
+        self.contact = number(0, 65535, 0)
+        self.contact.setSpecialValueText("Default")
+        self.refine = number(0, 16, 0)
+        self.refine.setSpecialValueText("Off")
+        self.contact.setToolTip(
+            "Exclude pixels at or above this native value. Default masks saturated pixels only when a margin is set."
+        )
         self.delta = QDoubleSpinBox()
         self.delta.setRange(0.01, 65535)
         self.delta.setValue(2.0)
@@ -251,12 +264,14 @@ class AnalysisJobsDialog(QDialog):
             ("Overlay", self.overlay),
             ("Max. cells", self.limit),
             ("Pitch (px)", self.pitch),
+            ("Refine ± (px)", self.refine),
+            ("Mask from (DN)", self.contact),
             ("Mask margin (px)", self.margin),
             ("Min. contrast (DN)", self.delta),
         ):
             form.addRow(label, field)
         self.margin.setToolTip(
-            "0 disables saturation masking. Positive values exclude saturated pixels and their neighbors."
+            "Extra pixels around bright regions. Set both mask controls to zero to disable."
         )
         form.addRow(self.confirmed)
         self.compare_button = button(form, "Queue family analysis", self.start_family)
@@ -265,6 +280,7 @@ class AnalysisJobsDialog(QDialog):
         results = QWidget()
         split.addWidget(results)
         split.setStretchFactor(1, 1)
+        split.setSizes([335, 755])
         right = QVBoxLayout(results)
         right.setContentsMargins(4, 0, 0, 0)
         row = controls(right)
@@ -297,7 +313,7 @@ class AnalysisJobsDialog(QDialog):
         self.description.setReadOnly(True)
         right.addWidget(self.description, 1)
         self.status = QLabel(
-            "Jobs keep running when this window closes. Select a finished family to inspect it."
+            "For work across MCP disconnects, keep this project open in SiliconRE or run SiliconRE-Worker.cmd."
         )
         self.status.setWordWrap(True)
         right.addWidget(self.status)
@@ -390,12 +406,40 @@ class AnalysisJobsDialog(QDialog):
         desc = [r["message"], f"{r['done']} / {r['total']}   •   {r['job_id']}"]
         if r["error"]:
             desc.append(r["error"])
-        if r.get("result"):
-            desc.append(json.dumps(r["result"], indent=2, ensure_ascii=False))
+        result = r.get("result")
+        if result and r["kind"] == "consensus":
+            desc.append(
+                f"{result['members']} cells · {result['coverage']:.1%} majority coverage · "
+                f"{result['review_count']} localized transitions for review"
+            )
+            desc.append(
+                "Open comparison to inspect the synchronized images and export measurements."
+            )
+        elif result and r["kind"] == "scan":
+            row = self.search.findData(r["search_id"])
+            if row >= 0:
+                self.search.setCurrentIndex(row)
+            desc.append(
+                f"{result['hits']} matches · score threshold {result['threshold']:.3f} · "
+                f"reference area {result['roi']}"
+            )
+            desc.append("Search ID  " + r["search_id"])
+        elif result and r["kind"] == "stitch":
+            desc.append(f"{result['size']} · {result['review_required_edges']} seams for review")
+            desc.append(result["image"])
+        elif result:
+            desc.append(
+                f"{result['regions']} regions · {result['bits']} bit · {result['bins']} bins"
+            )
         if r["kind"] == "histogram" and r["done"]:
             try:
                 first = jobs.histogram_page(self.project, r["job_id"], limit=1)
-                desc.append("First region\n" + json.dumps(first["statistics"], indent=2))
+                values = first["statistics"]
+                desc.append(f"First region {first['roi']} · {values['count']} pixels")
+                desc.append(
+                    f"Min {values['minimum']}    Mean {values['mean']:.2f}    "
+                    f"Max {values['maximum']}    Std. dev. {values['std']:.2f}"
+                )
             except (OSError, sqlite3.Error, ValueError) as exc:
                 desc.append(str(exc))
         self.description.setPlainText("\n".join(desc))
@@ -422,6 +466,8 @@ class AnalysisJobsDialog(QDialog):
             limit=self.limit.value(),
             pitch=self.pitch.value(),
             margin=self.margin.value(),
+            contact_level=self.contact.value(),
+            refine_px=self.refine.value(),
             min_delta=self.delta.value(),
             confirmed_only=self.confirmed.isChecked(),
         )

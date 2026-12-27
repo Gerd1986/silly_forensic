@@ -37,6 +37,10 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
+      - name: Smoke-test packaged desktop and scanner dialog
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
       - name: Build standalone MCP server
         shell: pwsh
         run: |

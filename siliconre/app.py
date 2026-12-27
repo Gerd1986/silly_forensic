@@ -1384,6 +1384,23 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     window = MainWindow()
+    if sys.argv[1:] == ["--check-installation"]:
+        # Exercise the actual packaged Qt platform, database and analysis dialog.
+        from tempfile import TemporaryDirectory
+        from analysis_job_ui import AnalysisJobsDialog
+        with TemporaryDirectory() as root:
+            window.project = Path(root)
+            with window.db() as db:
+                ensure_project_schema(db)
+            window.show()
+            dialog = AnalysisJobsDialog(window)
+            dialog.show()
+            app.processEvents()
+            if len(dialog.family.views) != 6 or not dialog.isVisible():
+                raise RuntimeError("The cell comparison dialog failed to initialize")
+            dialog.close()
+            window.close()
+        return
     window.show()
     sys.exit(app.exec())
 

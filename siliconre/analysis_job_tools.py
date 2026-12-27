@@ -25,13 +25,16 @@ def register(server, projects, image_result):
         limit: int = 32,
         pitch: int = 22,
         margin: int = 0,
+        contact_level: int = 0,
+        refine_px: int = 0,
         min_delta: float = 2.0,
     ) -> dict:
         """Queue histogram, scan or consensus. Poll get_analysis_job(job_id).
         histogram: layer, 1..4096 native rois [[x,y,w,h]], bins (power of two).
         scan: saved template_id, optional single ROI in its reference frame, threshold.
         consensus: layer, finished search_id OR 2..64 same-sized registered rois.
-        With explicit windows supply reference (defaults to layer) and R0/MX/MY/R180 orientations.
+        With explicit windows supply reference (defaults to layer) and R0/MX/MY/R180/R90/R270/D/AD orientations.
+        For auto after the first ROI, the scanner rejects ambiguous matches. refine_px=0..16.
         Optional overlay, pitch in pixels, saturation mask margin and native min_delta.
         """
         p = projects.current()
@@ -56,6 +59,8 @@ def register(server, projects, image_result):
                 limit=limit,
                 pitch=pitch,
                 margin=margin,
+                contact_level=contact_level,
+                refine_px=refine_px,
                 min_delta=min_delta,
             )
         raise ValueError("Use histogram, scan or consensus. Use start_stitch_job for mosaics")
@@ -84,11 +89,13 @@ def register(server, projects, image_result):
         limit: int = 32,
         pitch: int = 22,
         margin: int = 0,
+        contact_level: int = 0,
+        refine_px: int = 0,
         min_delta: float = 2.0,
     ) -> dict:
         """Queue a masked median, mean, MAD and native profile checks from a completed search.
         Template plus best non-rejected hits or explicit instance_ids. Limit 2..64 includes template.
-        Margin 1..20 masks saturated cores and neighbors. No automatic evidence promotion.
+        contact_level masks bright cores in native units, margin adds a halo. refine_px=0..16. No automatic evidence promotion.
         """
         return jobs.submit(
             projects.current(),
@@ -101,6 +108,8 @@ def register(server, projects, image_result):
             limit=limit,
             pitch=pitch,
             margin=margin,
+            contact_level=contact_level,
+            refine_px=refine_px,
             min_delta=min_delta,
         )
 

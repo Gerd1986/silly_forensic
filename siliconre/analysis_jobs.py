@@ -344,9 +344,12 @@ def family_data(project, key, index=0):
             or not 0 <= index < r["total"] - 1
         ):
             raise ValueError("Choose a finished family and valid member index")
+        plan, result = json.loads(r["options"]), json.loads(r["output"])
+        for m, cell in zip(plan["members"], result["cells"]):
+            m.update(orientation=cell["orientation"], offset=cell["offset"])
         return (
-            json.loads(r["options"]),
-            json.loads(r["output"]),
+            plan,
+            result,
             part(db, key, -1),
             part(db, key, index),
             index,
@@ -372,9 +375,9 @@ def scan_step(project, key, opts):
             return
         s = stack.get(db, "cell_searches", opts["search_id"])
         if s["status"] == "paused":
-            s = cells.advance(db, project, s["id"], s["revision"], "resume")
+            s = cells.advance(db, project, s["id"], s["revision"], "resume", owner=key)
         if s["status"] == "running":
-            s = cells.advance(db, project, s["id"], s["revision"])
+            s = cells.advance(db, project, s["id"], s["revision"], owner=key)
         output = None
         if s["status"] == "complete":
             n = db.execute(
@@ -407,7 +410,12 @@ def measure_step(project, r, opts):
                     regions=i + 1, bins=opts["bins"], bits=opts["bits"], stamp=opts["stamp"]
                 )
         elif i < len(opts["members"]):
-            data = family.sample(db, project, opts, i)
+            anchor = (
+                part(db, key, 0)
+                if i and (opts["refine_px"] or opts["members"][i]["orientation"] == "auto")
+                else None
+            )
+            data = family.sample(db, project, opts, i, anchor)
             message = "Registered cell windows"
         else:
             samples = [part(db, key, k) for k in range(i)]

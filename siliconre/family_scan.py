@@ -29,6 +29,8 @@ def prepare(
     limit=32,
     pitch=22,
     margin=0,
+    contact_level=0,
+    refine_px=0,
     min_delta=2.0,
     orientations=None,
 ):
@@ -43,6 +45,8 @@ def prepare(
         and 0 < min_delta <= 65535
     ):
         raise ValueError("Choose 2..64 cells, pitch 4..128, margin 0..20 and positive contrast")
+    if not 0 <= refine_px <= 16:
+        raise ValueError("Choose 0..16 pixels of local refinement")
     excludes = []
     members = []
     if search_id:
@@ -93,16 +97,28 @@ def prepare(
         if len(orientations) != len(rois) or len(rois) > limit:
             raise ValueError("Supply one orientation per ROI within the family size limit")
         for i, (roi, orient) in enumerate(zip(rois, orientations)):
-            if orient not in cells.ORIENTATIONS:
-                raise ValueError("Use R0, MX, MY or R180")
+            if orient not in ORIENTATIONS and (orient != "auto" or i == 0):
+                raise ValueError(
+                    "Set the first orientation explicitly and select known orientations or auto"
+                )
             members.append(dict(id=str(i), roi=roi, orientation=orient, status="manual"))
     if len(members) < 2:
         raise ValueError("Need at least two eligible cells including the template")
     names = list(dict.fromkeys([reference, layer] + ([overlay] if overlay else [])))
     paths, frames, rev, _ = stack.resolve(db, project, reference, names)
     bounds = image_size(paths[reference])
-    sizes = {cells.rectangle(m["roi"], bounds)[2:] for m in members}
+    bits = metadata(paths[layer])["bits"]
+    if not 0 <= contact_level < 1 << bits:
+        raise ValueError("Contact mask limit must be in native units")
+    sizes = set()
+    for m in members:
+        size = cells.rectangle(m["roi"], bounds)[2:]
+        if m["orientation"] in TRANSPOSED or (m["orientation"] == "auto" and size[::-1] in sizes):
+            size = size[::-1]
+        sizes.add(size)
     w, h = next(iter(sizes))
+    if refine_px and min(w, h) <= 2 * refine_px + 4:
+        raise ValueError("Refinement must leave at least five central pixels")
     if (
         len(sizes) != 1
         or min(w, h) < 4
@@ -124,7 +140,9 @@ def prepare(
         min_delta=min_delta,
         stack_revision=rev,
         layers=names,
-        bits=metadata(paths[layer])["bits"],
+        bits=bits,
+        contact_level=contact_level,
+        refine_px=refine_px,
         source_to_reference=frames[layer]["matrix"].tolist(),
         search_id=search_id,
     )
@@ -148,7 +166,58 @@ def validate(db, project, plan):
     return paths, frames
 
 
-def sample(db, project, plan, index):
+TRANSPOSED = ("R90", "R270", "D", "AD")
+ORIENTATIONS = (*cells.ORIENTATIONS, *TRANSPOSED)
+
+
+def orient(a, direction):
+    if direction in TRANSPOSED:
+        # x and y exchange roles before the two optional flips.
+        a = a.T
+        direction = {"R90": "MY", "R270": "MX", "D": "R0", "AD": "R180"}[direction]
+    return cells.oriented(a, direction)
+
+
+def translated(a, dx, dy):
+    # The output at x,y reads the input at x+dx,y+dy. Never wrap missing edges.
+    if not (dx or dy):
+        return a.copy()
+    out = np.zeros_like(a)
+    h, w = a.shape
+    x, y = max(0, -dx), max(0, -dy)
+    ww, hh = w - abs(dx), h - abs(dy)
+    out[y : y + hh, x : x + ww] = a[y + dy : y + dy + hh, x + dx : x + dx + ww]
+    return out
+
+
+def registration(raw, cover, anchor, direction, radius):
+    if anchor is None or (not radius and direction != "auto"):
+        return direction, 0, 0, None
+    h, w = anchor["raw"].shape
+    center = np.s_[radius : h - radius, radius : w - radius]
+    target = anchor["raw"][center]
+    mask = anchor["cover"][center].astype(np.uint8)
+    if mask.sum() < 8 or target[mask > 0].std() == 0:
+        raise ValueError("Insufficient contrast for family registration")
+    hypotheses = []
+    for name in ORIENTATIONS if direction == "auto" else [direction]:
+        img = orient(raw, name)
+        if img.shape != (h, w):
+            continue
+        scores, ok = cells.masked_scores(img, orient(cover, name), target, mask)
+        if ok.any():
+            y, x = np.unravel_index(np.argmax(np.where(ok, scores, -2.0)), scores.shape)
+            hypotheses.append((float(scores[y, x]), name, int(x) - radius, int(y) - radius))
+    hypotheses.sort(reverse=True)
+    if not hypotheses or hypotheses[0][0] < 0.30:
+        raise ValueError("No matching orientation. Check the family or supply aligned ROIs")
+    if len(hypotheses) > 1 and hypotheses[0][0] - hypotheses[1][0] < 0.04:
+        raise ValueError("Ambiguous cell orientation. Specify it explicitly")
+    score, name, dx, dy = hypotheses[0]
+    return name, dx, dy, score
+
+
+def sample(db, project, plan, index, anchor=None):
     paths, frames = validate(db, project, plan)
     m = plan["members"][index]
     roi = m["roi"]
@@ -159,21 +228,35 @@ def sample(db, project, plan, index):
         )
         if info.get("source_sampling_step") != 1 or not valid.any():
             raise ValueError("Insufficient native coverage for cell " + m["id"])
-        return tuple(cells.oriented(x, m["orientation"]) for x in (a, valid))
+        return a, valid
 
-    a, valid = read(plan["layer"])
-    cover = valid.copy()
+    raw, covered = read(plan["layer"])
+    name, dx, dy, score = registration(raw, covered, anchor, m["orientation"], plan["refine_px"])
+
+    def transform(a):
+        return translated(orient(a, name), dx, dy)
+
+    a, cover = transform(raw), transform(covered)
+    valid = cover.copy()
     for x, y, w, h in plan["excludes"]:
         valid[y : y + h, x : x + w] = False
-    if plan["margin"]:
-        bright = (a >= (1 << plan["bits"]) - 1) & valid
+    if plan["margin"] or plan["contact_level"]:
+        level = plan["contact_level"] or (1 << plan["bits"]) - 1
+        bright = (a >= level) & cover
         k = plan["margin"] * 2 + 1
         valid &= cv2.dilate(bright.astype(np.uint8), np.ones((k, k), np.uint8)) == 0
     if valid.sum() < 8:
         raise ValueError("Fewer than 8 valid pixels in cell " + m["id"])
-    data = dict(raw=a, valid=valid, cover=cover)
+    data = dict(
+        raw=a,
+        valid=valid,
+        cover=cover,
+        orientation=name,
+        offset=[dx, dy],
+        fit=score if score is not None else -1.0,
+    )
     if plan["overlay"]:
-        data["overlay"], data["overlay_valid"] = read(plan["overlay"])
+        data["overlay"], data["overlay_valid"] = map(transform, read(plan["overlay"]))
     return data
 
 
@@ -195,7 +278,7 @@ def limits(a, valid):
 
 def byte(a, valid, bounds=None):
     low, high = bounds or limits(a, valid)
-    return np.rint(255 * np.clip((a - low) / max(1.0e-8, high - low), 0, 1)).astype(np.uint8)
+    return np.rint(255 * np.clip((a - low) / np.maximum(1.0e-8, high - low), 0, 1)).astype(np.uint8)
 
 
 def contrast(a, valid, mode, pitch):
@@ -228,8 +311,18 @@ def contrast(a, valid, mode, pitch):
 
 def source_point(plan, member, x, y):
     left, top, w, h = member["roi"]
-    u = w - 1 - x if member["orientation"] in ("MX", "R180") else x
-    v = h - 1 - y if member["orientation"] in ("MY", "R180") else y
+    dx, dy = member.get("offset", [0, 0])
+    x, y = x + dx, y + dy
+    u, v = {
+        "R0": (x, y),
+        "MX": (w - 1 - x, y),
+        "MY": (x, h - 1 - y),
+        "R180": (w - 1 - x, h - 1 - y),
+        "R90": (w - 1 - y, x),
+        "R270": (y, h - 1 - x),
+        "D": (y, x),
+        "AD": (w - 1 - y, h - 1 - x),
+    }[member["orientation"]]
     xy = np.linalg.solve(plan["source_to_reference"], [left + u + 0.5, top + v + 0.5, 1.0])
     return [float(xy[0] - 0.5), float(xy[1] - 0.5)]
 
@@ -347,7 +440,9 @@ def reduce_family(plan, samples):
             dict(
                 id=m["id"],
                 roi=m["roi"],
-                orientation=m["orientation"],
+                orientation=str(s["orientation"]),
+                offset=s["offset"].tolist(),
+                fit=float(s["fit"]) if float(s["fit"]) >= 0 else None,
                 status=m["status"],
                 count=int(both.sum()),
                 correlation=corr,

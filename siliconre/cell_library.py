@@ -64,8 +64,8 @@ def save_template(
         )
     bounds = image_size(layer_path(db, project, reference))
     x, y, w, h = rectangle(roi, bounds)
-    if min(w, h) < 4 or max(w, h) > 512 or len(layers) > 8:
-        raise ValueError("Use a 4..512 px footprint and up to eight layers")
+    if min(w, h) < 4 or max(w, h) > 1024 or len(layers) > 8:
+        raise ValueError("Use a 4..1024 px footprint and up to eight layers")
     if reference not in layers:
         raise ValueError("Include the reference layer")
     for label, pin in pins.items():
@@ -93,7 +93,7 @@ def save_template(
         for rect in excludes.get(layer, []):
             l, t, rw, rh = rectangle(rect, (w, h))
             mask[t : t + rh, l : l + rw] = False
-        if mask.sum() < 8 or gray[mask].std() < 1:
+        if mask.sum() < 8 or gray[mask].std() == 0:
             raise ValueError(f"{layer}: insufficient unmasked texture")
         samples[layer] = base64.b64encode(png_bytes(gray)).decode()
     data = dict(
@@ -171,6 +171,23 @@ def masked_scores(gray, valid, template, mask):
     return np.clip(np.divide(numerator, denom, out=np.zeros_like(numerator), where=ok), -1, 1), ok
 
 
+def search_window(path, roi, matrix):
+    """Render a search halo in native strips without exceeding the public preview cap."""
+    x, y, w, h = roi
+    if max(w, h) <= 1536:
+        raw, valid, _ = render_region(path, roi, max(64, w, h), matrix, native=True)
+        return raw, valid
+    raw = np.empty((h, w), np.float32)
+    valid = np.empty((h, w), bool)
+    for v in range(0, h, 1024):
+        for u in range(0, w, 1024):
+            part = [x + u, y + v, min(w - u, 1024), min(h - v, 1024)]
+            sample, mask, _ = render_region(path, part, 1024, matrix, native=True)
+            sl = np.s_[v : v + part[3], u : u + part[2]]
+            raw[sl], valid[sl] = sample, mask
+    return raw, valid
+
+
 def tile_matches(paths, frames, t, job):
     x, y, w, h = job["roi"]
     tx, ty, tw, th = t["roi"]
@@ -187,9 +204,7 @@ def tile_matches(paths, frames, t, job):
     scores = [[] for _ in ORIENTATIONS]
     coverage = [None for _ in ORIENTATIONS]
     for layer in t["layers"]:
-        gray, valid, _ = render_region(
-            paths[layer], roi, max(64, *roi[2:]), frames[layer]["matrix"], native=True
-        )
+        gray, valid = search_window(paths[layer], roi, frames[layer]["matrix"])
         sample = pixels(t, layer)
         mask = np.ones_like(sample)
         for l, top_mask, mw, mh in t["excludes"].get(layer, []):
@@ -242,10 +257,18 @@ def tile_matches(paths, frames, t, job):
         )
 
 
-def advance(db, project, job_id, expected_revision, action="next"):
+def advance(db, project, job_id, expected_revision, action="next", owner=None):
     """One bounded tile/transaction. Cursor and hits commit or roll back together."""
     stack.lock(db)
     job = stack.get(db, "cell_searches", job_id)
+    if stack.exists(db, "analysis_jobs"):
+        saved = db.execute(
+            """SELECT job_id FROM analysis_jobs WHERE kind='scan'
+            AND json_extract(options,'$.search_id')=? AND status!='completed'""",
+            (job_id,),
+        ).fetchone()
+        if saved and saved[0] != owner:
+            raise ValueError(f"Use the background queue to control this search (job {saved[0]})")
     if job["revision"] != expected_revision:
         raise ValueError("Search revision changed; reload progress")
     data = {k: v for k, v in job.items() if k not in ("id", "revision")}
@@ -254,6 +277,10 @@ def advance(db, project, job_id, expected_revision, action="next"):
     elif action == "next" and job["status"] == "running":
         t = stack.get(db, "cell_templates", job["template_id"])
         paths, frames, rev, _ = stack.resolve(db, project, t["reference"], t["layers"])
+        if "sample_bits" not in t and any(
+            metadata(paths[name])["bits"] == 16 for name in t["layers"]
+        ):
+            raise ValueError("Re-save this legacy template to capture native 16-bit samples")
         if t["revision"] != job["template_revision"] or rev != job["stack_revision"]:
             raise ValueError("Template, stack or images changed; start a new search")
         db.execute(
@@ -313,6 +340,8 @@ def compare(db, project, key):
         img, mask, _ = render_region(
             paths[layer], hit["roi"], max(64, *hit["roi"][2:]), frames[layer]["matrix"], native=True
         )
+        if ref.dtype == np.uint8 and metadata(paths[layer])["bits"] == 16:
+            img = np.clip(np.rint(img / 256.0), 0, 255)
         img = np.rint(img).astype(ref.dtype)
         if ref.dtype == np.uint16:
             lo, hi = int(ref.min()), int(ref.max())

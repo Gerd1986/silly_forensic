@@ -269,12 +269,17 @@ def resolve(db, project, base, layers):
     return paths, frames, revision, scale or pixel_scale(paths[base])
 
 
-def preview(db, project, base, layers, roi, max_side=768):
+def preview(db, project, base, layers, roi, max_side=768, stretch=False):
     paths, frames, revision, scale = resolve(db, project, base, layers)
     images, info = [], {}
     center = np.array(roi[:2]) + np.array(roi[2:]) / 2
     for layer, frame in frames.items():
-        gray, mask, meta = render_region(paths[layer], roi, max_side, frame["matrix"])
+        gray, mask, meta = render_region(paths[layer], roi, max_side, frame["matrix"], native=stretch)
+        if stretch:
+            lo,hi = np.percentile(gray[mask],[1,99]) if mask.any() else (0,1)
+            if hi<=lo and mask.any():
+                lo,hi = gray[mask].min(),gray[mask].max()
+            gray = np.rint(np.clip((gray-lo)/max(float(hi-lo),1e-6),0,1)*255).astype(np.uint8)
         errors = []
         for point in frame["checks"]:
             delta = np.array(point["delta"])

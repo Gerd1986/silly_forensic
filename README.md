@@ -2,7 +2,102 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## MCP project lifecycle and background stitching (v1.15.0)
+## SiliconRE 1.17.0 · cell scanner and durable project jobs
+
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.17.0)
+includes a portable bundle with separate desktop and MCP directories. Extract the entire
+archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+This version includes the planned 1.16 scanner and 1.17 worker in one upgrade.
+
+### Inspect a cell family
+
+1. Open a trusted project in **SiliconRE**. In **Layers → Layer stack and cell library**,
+   align the source layers and save a template. Exclude unrelated metal and variable
+   features from matching. Templates can span 4–1024 pixels per side. Re-save older
+   templates from 16-bit sources to capture their full depth.
+2. In **Analysis → Cell scanner and background jobs…**, choose a template, select the
+   reference area or the entire layer, and choose **Queue cell search**. A search
+   finds instances of a known template in four orientations. Review hits in the
+   existing cell library. Rejected hits do not enter new family measurements.
+3. Pick a finished search. Choose the measurement layer (e.g. Poly) and optional
+   overlay (e.g. M1). **Queue family analysis** uses the template plus the top eligible
+   hits. Limit the group to confirmed hits if required. The maximum is 64 windows
+   and 12 million input pixels per family, excluding the optional overlay.
+4. Open the finished comparison. Click to inspect an aligned pixel in all six views.
+   Wheel zoom and dragging are synchronized. Inspect the raw display, stretch, median,
+   absolute deviation from the median, transition markers and registered red/cyan pair.
+   Without an overlay the sixth view shows median absolute deviation (MAD).
+   **Export measurements** writes a NumPy archive with quantitative maps, validity,
+   support counts and JSON measurement metadata. Read it with allow_pickle=False.
+
+The scanner measures in source grayscale units. Registered non-integral points use
+bilinear interpolation. Use the source coordinates to inspect exact original pixels.
+The pitch controls local contrast and profile spacing. A positive mask level excludes
+bright pixels at or above that value. A positive margin adds a halo, defaulting to
+saturated pixels if no level is given. Template exclusion masks also apply.
+Optional refinement searches a bounded integer offset up to 16 pixels against the first
+window. Uncovered borders remain invalid. Seven display mappings leave measurement
+values unchanged. The mean, median, MAD, support, fine and broad maps share the
+same grid. Quantitative summaries require more than half of the inputs at each pixel.
+
+Five parallel profiles and a displaced control rank up to 16 transitions. Green
+indicates repeated contrast on at least 75% of the members and a valid, less
+consistent offset control. The family includes its own members when calculating
+correlations. These checks guide visual inspection. They do not prove active regions,
+doping, transistor identity, electrical continuity or an independent validation rate.
+
+### MCP examples
+
+Use get_active_project() first and check server_version, project and layers.
+The following examples use illustrative IDs and pixel coordinates.
+
+```python
+scan_cell_families(template_ids=["template-id"], threshold=0.85)
+get_analysis_job(job_id="scan-job-id")
+build_cell_consensus(search_id="search-id", layer="Poly", overlay="M1",
+                     limit=24, pitch=22, refine_px=3, margin=2)
+get_analysis_preview(job_id="family-job-id", index=0, statistic="median", mode="linear")
+get_consensus_values(job_id="family-job-id", x=8, y=12, width=3)
+get_open_questions(job_id="family-job-id", index=0)
+start_analysis_job(kind="histogram", layer="Poly",
+                   rois=[[80,100,128,128],[500,100,128,128]], bins=256)
+get_analysis_histogram(job_id="batch-job-id", index=1)
+list_analysis_jobs()
+get_analysis_coverage()
+pause_analysis(job_id="job-id")
+resume_analysis(job_id="job-id")
+cancel_analysis(job_id="job-id")
+```
+
+For preselected windows use start_analysis_job(kind="consensus", layer="Poly",
+rois=[[0,0,96,128],[320,0,96,128]], orientations=["R0","auto"], refine_px=4).
+Explicit windows can be 4–1536 px per side. The first orientation must be explicit.
+R0, MX, MY, R180, R90, R270, D and AD describe the transform from the input crop
+to the canonical grid. D and AD reflect across the diagonals. Auto compares the
+shape-compatible orientations against the first member and rejects ambiguous matches.
+Histogram rectangles use native source pixels. Search and family rectangles use the
+reference grid. Coverage reports tile counts per search and review statuses separately.
+Overlapping scans must not be added together to infer functional chip coverage.
+
+### Persistence and interruptions
+
+The project database stores job status, results and compressed local measurement
+windows. Allow space for them and back up the project before upgrading. Existing
+sources stay unchanged. One local worker per project processes the queued jobs.
+The project lock releases when a process exits. No Windows service is installed.
+
+**On Windows, keep the same project open in a separately started SiliconRE desktop
+or run SiliconRE-Worker.cmd** from the MCP directory with the desired project folder.
+Some stdio clients terminate their whole process tree on disconnect. The independent
+monitor picks up interrupted work. Otherwise reopen the project or use resume_analysis.
+Use the same allowed source roots for the monitor when using custom tile folders.
+A paused job stays paused until resumed. A completed job remains available after
+restart. Searches commit each tile, histograms each ROI, and family jobs each window
+before the final reduction. Mosaic assembly starts again from the original tiles
+after interruption. Check available disk space and unpublished staging directories
+after a forced termination. Changed sources or registrations can require a new job.
+
+## MCP project lifecycle and background stitching
 
 The stdio server can now start without an existing project. Check
 `get_active_project()` first; it reports the active path, layer names, server
@@ -29,11 +124,9 @@ For long imports, queue `start_stitch_job(folder,layer_name,overlap_percent)`,
 then poll `get_stitch_progress(job_id)`. Queue up to 32 jobs; the single worker
 preserves the captured project and native mosaic dtype. The synchronous
 `import_tile_grid` remains available, and both endpoints validate source roots.
-`list_stitch_jobs` shows session jobs and `cancel_stitch_job(job_id)` requests
-cooperative cancellation; late completion can win a cancellation race.
-Jobs are session-local and must keep the MCP server running; published layers
-persist across restart, but interrupted work is not automatically resumed.
-Force-killing the server may leave unpublished staging files.
+`list_stitch_jobs` lists saved jobs in the current project. Use
+`cancel_stitch_job(job_id)` to stop before publication. After reconnect, select
+the original project to see its jobs. See the monitoring instructions above.
 
 The project/source root checks are operation guards, not an OS sandbox.
 Use only trusted project databases. Local stdio alone is not a ChatGPT
@@ -104,8 +197,9 @@ Read-only operations never migrate project databases.
   RGB(A) sources as rounded grayscale luminance, not raw channel measurements.
   Large images require an uncompressed memory-mappable TIFF; compressed inputs
   have a bounded decode limit. CLAHE is a local visual enhancement, not a
-  quantitative measurement. Existing legacy detection tools still use their
-  original 8-bit thresholds; the native analysis tools are for measurements.
+  quantitative measurement. Detector thresholds are native DN (zero requests Otsu).
+  Trace and MOS operations produce binary masks after thresholding. Via detection
+  uses closed contours on 16-bit inputs and circle voting on 8-bit inputs.
 - The GUI saves manually selected candidate regions, not an automatically
   validated well/active segmentation. Use independent evidence before assigning
   a physical interpretation.
@@ -160,7 +254,7 @@ affine (three non-collinear fit pairs), and optional X/Y calibration in
 2. Zoom to a cell in the main viewer. **Draw cell and pins** lets you click
    two corners in the registered view, place named pins on individual layers
    and exclude external routing by drawing mask rectangles. The native
-   template is 4–512 pixels per side. Use a neutral name for an unknown cell.
+   template is 4–1024 pixels per side. Use a neutral name for an unknown cell.
    A typed template requires its expected pins and a function evidence note.
 3. **Search visible area** or **Search whole layer** checks the original,
    both mirrored and 180° orientations with equal-weight, masked per-layer
@@ -244,11 +338,11 @@ Create a project in an empty folder, import SEM images and select a layer.
 
 ## MCP
 
-Set `SILICONRE_PROJECT` to the folder containing `project.sqlite3`. Configure your MCP client to launch `py siliconre/mcp_server.py` over stdio. The server only reads project metadata.
+Set `SILICONRE_PROJECT` to the folder containing `project.sqlite3`. Configure your MCP client to launch `py siliconre/mcp_server.py` over stdio. The server provides both read and write tools for the selected project.
 
-## Current limitations
+## Original v0.1 limitations (historical)
 
-Prototype, not yet tested on Windows. The viewer renders visible 512px tiles with a bounded cache; Pillow may still decode full compressed TIFF images internally. Multiresolution pyramids remain planned. Images are referenced by absolute paths. Layer alignment, segmentation, via detection, transistor recognition and netlist extraction are not yet implemented.
+At v0.1 the prototype had not yet been tested on Windows. The viewer renders visible 512px tiles with a bounded cache; Pillow may still decode full compressed TIFF images internally. Multiresolution pyramids remain planned. Images are referenced by absolute paths. Layer alignment, segmentation, via detection, transistor recognition and netlist extraction are not yet implemented.
 
 ## Layer overlay and alignment
 Select a base layer, click **Overlay layer**, and choose another layer. Adjust transparency with the right-hand slider. Click **Align overlay (dx,dy)** to set and persist a translation in pixel coordinates. This is manual translation only, not automatic feature registration, rotation, or affine correction.
