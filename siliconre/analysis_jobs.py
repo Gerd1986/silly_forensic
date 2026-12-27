@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from uuid import uuid4
 
 import numpy as np
@@ -108,6 +109,57 @@ def recent(project, limit=50, kind="", offset=0):
                     review_count=result["review_count"],
                 )
         return page
+
+
+def pending(project):
+    """Cheap polling from the desktop or independent monitor. Never migrate on read."""
+    target = Path(project).resolve() / "project.sqlite3"
+    if not target.is_file():
+        return False
+    with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
+        return bool(
+            stack.exists(db, "analysis_jobs")
+            and db.execute(
+                "SELECT 1 FROM analysis_jobs WHERE status IN ('queued','running') LIMIT 1"
+            ).fetchone()
+        )
+
+
+def recover(project):
+    """Re-wake a project only when work is waiting and no other worker owns it."""
+    if project is None:
+        return False
+    try:
+        if not pending(project):
+            return False
+        with closing(
+            sqlite3.connect(Path(project) / ".siliconre-worker.sqlite3", timeout=0)
+        ) as owner:
+            owner.execute("BEGIN IMMEDIATE")
+            owner.rollback()
+        launch(project)
+        return True
+    except (OSError, sqlite3.Error):
+        # A concurrent writer may be advancing another checkpoint. Retry on the next poll.
+        return False
+
+
+def watch(project):
+    """Foreground mode for clients which end their entire Windows process tree."""
+    project = Path(project).resolve()
+    project_database(project)
+    print(f"SiliconRE 1.17.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    try:
+        while True:
+            try:
+                if pending(project):
+                    run_worker(project)
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
+                    raise
+            time.sleep(1)
+    except KeyboardInterrupt:
+        return
 
 
 def launch(project):

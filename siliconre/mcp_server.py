@@ -602,5 +602,12 @@ register_analysis_jobs(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":
-    server.run(transport="stdio")
+    from analysis_jobs import recover, watch
+    if sys.argv[1:2] == ["--watch-project"]:
+        folder = sys.argv[2] if len(sys.argv)>2 else input("Project folder (blank for last project): ").strip().strip('"')
+        watch(Path(folder) if folder else PROJECT.current())
+    else:
+        if PROJECT.describe()["active"]:
+            recover(PROJECT.current())
+        server.run(transport="stdio")
 

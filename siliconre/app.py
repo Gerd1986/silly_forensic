@@ -12,7 +12,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QPointF, QEventLoop
+from PySide6.QtCore import Qt, QPointF, QEventLoop, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPolygonF, QPixmap, QPen, QColor
 from PySide6.QtWidgets import (
     QApplication, QGraphicsEllipseItem, QGraphicsPixmapItem, QGraphicsScene,
@@ -231,6 +231,13 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SiliconRE 1.17.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
+        # A desktop opened separately from the stdio client owns its own process
+        # lifetime and can pick up saved work after that client has disconnected.
+        from analysis_jobs import recover
+        self.job_monitor = QTimer(self)
+        self.job_monitor.setInterval(3000)
+        self.job_monitor.timeout.connect(lambda: recover(self.project))
+        self.job_monitor.start()
         self.current_layer = None
         self.viewer = Viewer(self)
         self.setCentralWidget(self.viewer)
@@ -291,6 +298,7 @@ class MainWindow(QMainWindow):
             ("Analyze sequential logic", self.analyze_logic),
             ("Research evidence", lambda: self.research.show()),
             ("Native intensity analysis...", self.open_intensity_analysis),
+            ("Cell scanner and background jobs...", self.open_analysis_jobs),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
@@ -304,7 +312,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis..."},
+            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -343,6 +351,18 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_analysis_jobs(self):
+        if not self.project:
+            QMessageBox.information(self, "Cell scanner", "Open a project first")
+            return
+        from analysis_job_ui import AnalysisJobsDialog
+        try:
+            dialog = AnalysisJobsDialog(self)
+            dialog.exec()
+            dialog.deleteLater()
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            QMessageBox.warning(self, "Cell scanner", str(exc))
 
     def open_intensity_analysis(self):
         if not self.current_layer or self.viewer.pix is None:

@@ -51,6 +51,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item docs/MCP-Setup-DE.txt dist/SiliconRE-MCP/MCP-Setup-DE.txt
+          Copy-Item docs/SiliconRE-Worker.cmd dist/SiliconRE-MCP/SiliconRE-Worker.cmd
           Copy-Item docs/MCP-Setup-DE.txt dist/SiliconRE/MCP-Setup-DE.txt
           Compress-Archive -Path dist/SiliconRE -DestinationPath SiliconRE-Windows-x64.zip
           Compress-Archive -Path dist/SiliconRE-MCP -DestinationPath SiliconRE-MCP-Windows-x64.zip
@@ -74,6 +75,8 @@ jobs:
                               assert name+"/"+name+".exe" in paths
                               assert any(p.startswith(name+"/_internal/") for p in paths)
                               assert name+"/MCP-Setup-DE.txt" in paths
+                              if name == "SiliconRE-MCP":
+                                  assert name+"/SiliconRE-Worker.cmd" in paths
                   with open(path,"rb") as f:
                       print(file_digest(f,"sha256").hexdigest()+"  "+path.name,file=out)
           '@ | python -

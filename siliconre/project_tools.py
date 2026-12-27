@@ -21,7 +21,10 @@ def register(server, projects):
         """Select an existing, schema-validated project under an allowed project root.
         Does not migrate or overwrite the database. In-flight tools retain their original target.
         """
-        return projects.open(path)
+        from analysis_jobs import recover
+        opened = projects.open(path)
+        recover(opened["project"])
+        return opened
 
     @server.tool(annotations=reader)
     def get_active_project() -> dict:

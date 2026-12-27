@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -62,26 +63,42 @@ class DurableMCPTests(unittest.TestCase):
                     await asyncio.sleep(0.1)
                 self.fail("worker timeout")
 
-            async with stdio_client(params) as streams, ClientSession(*streams) as client:
-                await client.initialize()
-                self.assertEqual((await call("get_active_project"))["server_version"], "1.17.0")
-                batch = await call(
-                    "start_analysis_job",
-                    kind="histogram",
-                    layer="Poly",
-                    rois=[[0, 0, 128, 128]] * 12,
-                    bins=65536,
+            # Windows MCP clients put descendants in a kill-on-close Job Object.
+            # Exercise the supported independent monitor, outside the stdio session.
+            # On POSIX the standalone job itself suffices.
+            monitor = None
+            if sys.platform == "win32":
+                monitor = subprocess.Popen(
+                    [params.command, *params.args, "--watch-project", str(p)],
+                    env=params.env,
+                    stdin=subprocess.DEVNULL,
                 )
-            # Do not open a second server until the independent worker has finished.
-            for _ in range(250):
-                with closing(sqlite3.connect(p / "project.sqlite3")) as db:
-                    state = db.execute(
-                        "SELECT status FROM analysis_jobs WHERE job_id=?", (batch["job_id"],)
-                    ).fetchone()[0]
-                if state in ("completed", "failed"):
-                    break
-                await asyncio.sleep(0.1)
-            self.assertEqual(state, "completed")
+            try:
+                async with stdio_client(params) as streams, ClientSession(*streams) as client:
+                    await client.initialize()
+                    self.assertEqual((await call("get_active_project"))["server_version"], "1.17.0")
+                    batch = await call(
+                        "start_analysis_job",
+                        kind="histogram",
+                        layer="Poly",
+                        rois=[[0, 0, 128, 128]] * 12,
+                        bins=65536,
+                    )
+                # Do not open a second server until the independent worker has finished.
+                for _ in range(250):
+                    with closing(sqlite3.connect(p / "project.sqlite3")) as db:
+                        state = db.execute(
+                            "SELECT status FROM analysis_jobs WHERE job_id=?", (batch["job_id"],)
+                        ).fetchone()[0]
+                    if state in ("completed", "failed"):
+                        break
+                    await asyncio.sleep(0.1)
+                self.assertEqual(state, "completed")
+            finally:
+                if monitor is not None:
+                    self.assertIsNone(monitor.poll())
+                    monitor.terminate()
+                    monitor.wait(timeout=10)
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 history = await call("list_analysis_jobs")
