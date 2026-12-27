@@ -76,6 +76,7 @@ class ActiveDialog(QDialog):
         top.addWidget(self.index)
         self.progress = QLabel("No saved scan")
         top.addWidget(self.progress)
+        self.multilayer_button = button(top, "Multilayer nets…", self.open_multilayer)
         self.variants_button = button(top, "Net variants…", self.open_variants)
         self.export_button = button(top, "Export region…", self.export)
         split = QSplitter()
@@ -305,6 +306,7 @@ class ActiveDialog(QDialog):
         self.items.clear()
         self.select()
         self.warning.clear()
+        self.multilayer_button.setEnabled(False)
         self.variants_button.setEnabled(False)
         self.export_button.setEnabled(False)
         if self.sender() is not self.index:
@@ -327,6 +329,7 @@ class ActiveDialog(QDialog):
                 self.timer.stop()
             if r["done"] and self.report is None:
                 self.report, self.maps = scan.read(self.project, key, self.index.value() - 1)
+                self.multilayer_button.setEnabled(not self.report.get("stale"))
                 self.variants_button.setEnabled(True)
                 self.export_button.setEnabled(True)
                 self.about()
@@ -500,6 +503,13 @@ class ActiveDialog(QDialog):
         self.populate()
         self.items.setCurrentRow(row)
         self.window.research.refresh()
+
+    def open_multilayer(self):
+        from multilayer_ui import MultilayerDialog
+        dialog = MultilayerDialog(self.window, parent=self)
+        dialog.new(self.report["job_id"], self.report["index"])
+        dialog.exec()
+        dialog.deleteLater()
 
     def open_variants(self):
         from net_ui import VariantDialog

@@ -31,7 +31,7 @@ def register(server, projects, image_result):
 
     @server.tool(annotations=writer)
     def create_net_study(name: str, job_id: str = "", index: int = 0) -> dict:
-        """Make parallel A/B models from an Active scan region or the accepted graph if job_id is empty.
+        """Make A/B models from a multilayer scan, Active region or the accepted graph if job_id is empty.
         A uses image links and first contact alternatives, B separates links. Neither edits accepted connections.
         """
         return variants.create(projects.current(), name, job_id, index)

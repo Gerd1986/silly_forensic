@@ -239,8 +239,13 @@ class VariantDialog(QDialog):
     def reload(self, study_id="", variant_id="", qid=""):
         old = self.jobs.currentData() if self.jobs.count() else self.focus_job
         scans = jobs.recent(self.project, 100, "active")
+        scans += [dict(r, layer="Multilayer / "+r["reference"], done=1)
+                  for r in jobs.recent(self.project, 100, "multilayer") if r["status"]=="completed"]
         if old and not any(r["job_id"] == old for r in scans):
-            scans.insert(0, jobs.get(self.project, old))
+            prior = jobs.get(self.project, old)
+            if prior["kind"] == "multilayer":
+                prior.update(layer="Multilayer / "+prior["reference"], done=1)
+            scans.insert(0, prior)
         self.done_counts = {r["job_id"]: r["done"] for r in scans if r["done"]}
         options = [
             (f"{r['layer']}   ·   {r['job_id'][:8]}   ·   {r['done']} regions", r["job_id"])

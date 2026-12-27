@@ -86,7 +86,12 @@ def manual_base(db):
 
 
 def validate(db, project, base):
-    if base["source"] == "accepted":
+    if base["source"] == "multilayer":
+        import multilayer_jobs as ml
+        current = ml.load(db, project, base["job_id"], strict=True)
+        if current["revision"] != base["network_revision"]:
+            raise ValueError("Multilayer link reviews changed. Start another study.")
+    elif base["source"] == "accepted":
         if manual_revision(db) != base["stack_revision"]:
             raise ValueError("Accepted graph changed. Start another study.")
     else:
@@ -160,7 +165,12 @@ def write(db, base, name, answers, note, actor, previous=None, fork=False):
 def create(project, name, job_id="", index=0, actor="MCP"):
     name = check_text(name)
     with jobs.connection(project, True) as db:
-        if job_id:
+        if job_id and jobs.record(db, job_id)["kind"] == "multilayer":
+            if index:
+                raise ValueError("Multilayer jobs contain one region. Use index 0.")
+            import multilayer_jobs as ml
+            base = ml.graph.study(ml.load(db, project, job_id, strict=True))
+        elif job_id:
             report, maps, row = active_scan.load(db, job_id, index)
             active_scan.validate(db, project, json.loads(row["options"]))
             reviews = active_scan.reviews(db, job_id, index, report["layer"])
@@ -365,7 +375,15 @@ def preview(project, base, q, mode="overlay"):
     if mode not in ("overlay", "marked", "plain"):
         raise ValueError("Choose overlay, marked or plain")
     layer = q["layer"]
-    if base["source"] == "active":
+    if base["source"] == "multilayer":
+        import multilayer_jobs as ml
+        import multilayer_view as view
+        run = ml.read(project, base["job_id"])
+        if run["stale"] or run["revision"] != base["network_revision"]:
+            raise ValueError("The multilayer study is stale")
+        roi = run["roi"]
+        _, im = view.draw(run, view.rasters(project, run), plain=mode!="overlay")
+    elif base["source"] == "active":
         with jobs.connection(project) as db:
             _, maps, _ = active_scan.load(db, base["job_id"], base["index"])
         roi = base["roi"]

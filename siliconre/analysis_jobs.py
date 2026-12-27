@@ -150,7 +150,7 @@ def watch(project):
     """Foreground mode for clients which end their entire Windows process tree."""
     project = Path(project).resolve()
     project_database(project)
-    print(f"SiliconRE 1.20.1  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    print(f"SiliconRE 1.21.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
     try:
         while True:
             try:
@@ -217,6 +217,10 @@ def enqueue(db, project, kind, opts):
         job = cells.start_search(db, project, **opts)
         total = job["total"]
         opts = dict(search_id=job["id"], template_id=job["template_id"])
+    elif kind == "multilayer":
+        from multilayer_jobs import prepare
+        opts = prepare(db, project, **opts)
+        total = 2 * len(opts["layers"])
     elif kind == "precision":
         from precision_jobs import prepare
         opts = prepare(db, project, **opts)
@@ -518,6 +522,9 @@ def run_worker(project):
                 opts = json.loads(row["options"])
                 if row["kind"] == "scan":
                     scan_step(project, key, opts)
+                elif row["kind"] == "multilayer":
+                    from multilayer_jobs import step
+                    step(project, row, opts)
                 elif row["kind"] == "precision":
                     from precision_jobs import step
                     step(project, row, opts)

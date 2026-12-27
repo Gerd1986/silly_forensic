@@ -232,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.20.1 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 1.21.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -306,6 +306,7 @@ class MainWindow(QMainWindow):
             ("Native intensity analysis...", self.open_intensity_analysis),
             ("Cell scanner and background jobs...", self.open_analysis_jobs),
             ("Active and transistor scanner...", self.open_active_scanner),
+            ("Multilayer nets...", self.open_multilayer),
             ("Net variants and hypotheses...", self.open_net_variants),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
@@ -320,7 +321,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner...", "Net variants and hypotheses..."},
+            "Analysis": {"Multilayer nets...", "Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner...", "Net variants and hypotheses..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -359,6 +360,18 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_multilayer(self, key=""):
+        if not self.project:
+            QMessageBox.information(self, "Multilayer nets", "Open a project first")
+            return
+        from multilayer_ui import MultilayerDialog
+        try:
+            dialog = MultilayerDialog(self, key if isinstance(key, str) else "")
+            dialog.exec()
+            dialog.deleteLater()
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, "Multilayer nets", str(exc))
 
     def open_net_variants(self):
         if not self.project:
@@ -1549,6 +1562,27 @@ def main():
             app.processEvents()
             if not hasattr(window.viewer.overlay, "precision_frame"):
                 raise RuntimeError("The precision overlay was not loaded")
+            from multilayer_ui import MultilayerDialog
+            with jobs.connection(window.project, True) as db:
+                for name, rect in [("M1", (20, 50, 105, 11)), ("M2", (60, 16, 11, 80)), ("Via", (63, 53, 5, 5))]:
+                    data = np.zeros_like(sample)
+                    x, y, w, h = rect
+                    data[y:y+h, x:x+w] = 54000
+                    tifffile.imwrite(window.project / (name+".tif"), data)
+                    db.execute("INSERT INTO layers VALUES(?,?)", (name, name+".tif"))
+                nets_id = jobs.enqueue(db, window.project, "multilayer", dict(
+                    layers=["M1", "M2"], roi=[0, 0, 170, 120], same_grid=True, via_masks=["Via"]))
+            jobs.run_worker(window.project)
+            nets = MultilayerDialog(window, nets_id)
+            nets.show()
+            app.processEvents()
+            if not nets.data or nets.data["summary"]["multilayer"] != 1 or not nets.view.roi:
+                raise RuntimeError("The multilayer net reconstruction test failed")
+            nets.tabs.setCurrentIndex(1)
+            nets.review("rejected")
+            if nets.data["summary"]["multilayer"] != 0:
+                raise RuntimeError("Rejected link still joins two layers")
+            nets.close()
             window.viewer.show_image(window.project / "Poly.tif")
             window.viewer.pix.close()
             window.close()

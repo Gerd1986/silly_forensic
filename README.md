@@ -2,11 +2,75 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.20.1 · precision stacking for SEM layers
+## SiliconRE 1.21.0 · automatic multilayer net reconstruction
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.20.1)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.21.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Reconstruct and check a circuit region
+
+1. Back up the project. Verify the registration of all participating layers, including
+   any masks. The selected precision stack or saved alignments map the images to the
+   first conductor. **Identical pixel grids** bypasses these transforms and is only
+   suitable for images already on exactly the same grid.
+2. Zoom into a region on the reference. Choose **Analysis → Multilayer nets… → New scan…**.
+   For transistor terminals, choose an Active job and region or start directly from
+   **Multilayer nets…** in the Active scanner. This locks the region and Poly mask
+   and uses the associated OD and contact data. A normal image scan needs no Active job.
+3. Enter 2–6 consecutive conducting layers in physical order, for example Poly, M1,
+   M2, M3. Use a region of 8–1536 pixels per side. The source crop is limited to 4 MP
+   per layer. Choose bright or dark foreground, a native 8/16-bit cutoff or automatic
+   Otsu threshold, and the minimum island area. An optional bright via mask in a row
+   describes the transition to the next conductor. Leave it blank for detection.
+4. **Start scan** runs in the project queue. It labels four-connected islands on
+   original pixels, then maps the labels to the reference. In an Active region Poly
+   separates the diffusion banks. The scan records the gate (G) and banks (A/B)
+   without assuming a device type or source/drain order. Check edge flags and
+   warnings about clipped material, unresolved pins and possible shorted banks.
+5. On **Vias**, use **Inspect site** to compare locations in both layers. An overlap
+   alone never joins two layers. Masks, paired project evidence or uniquely matched
+   compact peaks can propose links with supported landings. Ambiguous sites stay open.
+   Missing landings, excessive distance and rejected evidence block the link. Tolerance
+   is measured in reference pixels. Review, reject or reset a site to recompute the
+   draft. **Reviewed links only** includes just the sites you accepted in this run.
+6. Select a net, click a layer or pick components from **Conductors**. **Trace path**
+   finds a route using the fewest enabled contacts. **Export…** saves the current
+   net table as CSV or the complete draft and history as JSON. **Net variants…**
+   starts a comparison with the current links in A and separated inter-layer links
+   in B. Multiple vias with the same endpoints share one connectivity question.
+
+These are local image hypotheses. A trace can continue outside the region. A missing
+path does not prove isolation. The accepted project graph and original images are
+unchanged. Net IDs apply to the current run and review state. Review history is
+retained. A change to registration, images, input evidence or Active reviews requires
+a new scan. Older saved drafts remain viewable. A new review makes dependent
+variant studies stale.
+
+#### MCP workflow for 1.21
+
+Use the IDs returned by your project. The job summary describes the initial draft.
+Read the current review state with get_multilayer_scan.
+
+```python
+start_multilayer_scan(layers=["Poly","M1","M2","M3"], active_job_id="active-id", active_index=0)
+# Alternative with an explicit via mask and no devices
+start_multilayer_scan(layers=["M1","M2"], roi=[100,100,320,640], via_masks=["V12"])
+get_analysis_job(job_id="scan-id")
+get_multilayer_scan(job_id="scan-id", section="links", state="proposed")
+get_multilayer_preview(job_id="scan-id", link_id="V1.1", layer="M1", window=160)
+locate_multilayer_point(job_id="scan-id", xy=[150,200])
+trace_multilayer_net(job_id="scan-id", source="T1.A", target="L4.1")
+review_multilayer_link(job_id="scan-id", link_id="V1.1", decision="accepted",
+                       expected_revision=0, note="Checked both layers")
+get_multilayer_scan(job_id="scan-id", section="nets", reviewed_only=True)
+create_net_study(name="Interconnects", job_id="scan-id")
+```
+
+Other sections are components, devices and history. Use offset and limit for paging.
+Review requires the current revision. Reload after a conflict or decision. The path
+and preview tools also accept reviewed_only. For a side-by-side check over MCP,
+request a preview of each layer with the same link ID and window.
 
 ### Align layers and inspect check errors
 

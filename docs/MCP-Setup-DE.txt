@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.20.1 (Windows x64)
+SiliconRE / SiliconRE-MCP v1.21.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,81 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.20.1.
+   Tool-Liste einlesen. Teste get_active_project; server_version=1.21.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Automatische Netzrekonstruktion in 1.21
+----------------------------------------
+1. Prüfe das Stacking der Leiter und aller verwendeten Masken. Nutze das
+   aktivierte Präzisions-Stacking oder gespeicherte Ausrichtungen.
+   „Identical pixel grids“ überspringt die Registrierung. Verwende es nur
+   bei Bildern, die bereits exakt auf demselben Pixelraster liegen.
+2. Zoome auf dem Referenzlayer in den gewünschten Bereich. Öffne Analysis →
+   Multilayer nets… → New scan… oder starte „Multilayer nets…“ aus dem
+   Active-Scanner. Bei einem Active-Auftrag übernimmt der Scan den Ausschnitt,
+   Poly, die Diffusionsbereiche und die erkannten Transistorkandidaten.
+3. Wähle 2 bis 6 benachbarte Leiter von unten nach oben, z. B. Poly, M1,
+   M2, M3. Pro Seite sind 8 bis 1536 Pixel möglich, je Quellausschnitt bis
+   zu 4 Megapixel. Prüfe hell/dunkel, Mindestfläche und den automatischen
+   oder manuellen Schwellenwert im ursprünglichen 8- oder 16-Bit-Bild.
+   Eine optionale helle Via-Maske gilt für den Übergang zur nächsten Zeile.
+   Lasse das Feld für die automatische Suche frei.
+4. „Start scan“ legt einen fortsetzbaren Hintergrundauftrag an. SiliconRE
+   trennt die Leiterflächen im Originalbild und überträgt erst danach die
+   Kennungen ins Referenzbild. Bei einem Active-Scan trennt Poly die beiden
+   Diffusionsseiten A und B. G kennzeichnet das Gate. Die Zuordnung von
+   Source und Drain sowie der Transistortyp bleiben offen.
+5. Prüfe unter „Vias“ mit „Inspect site“ die Lage auf beiden Layern.
+   Eine Überlappung allein erzeugt keine Verbindung. Die Suche wertet
+   Kontaktmasken, vorhandene Projektdaten und passende lokale Helligkeitsspitzen
+   aus. Die Toleranz gilt in Pixeln des Referenzbilds.
+   • proposed – die Verbindung ist im Entwurf aktiv.
+   • open – die Zuordnung ist unsicher und zunächst getrennt.
+   • blocked – ein Leiter fehlt, die Distanz ist zu groß oder der Kontakt
+     wurde im Projekt verworfen. Prüfe die Eingaben und scanne erneut.
+   • accepted / rejected – die Entscheidung gilt nur für diesen Entwurf.
+     „Reset decision“ stellt den ursprünglichen Vorschlag wieder her.
+6. „Reviewed links only“ verwendet nur die in diesem Lauf angenommenen
+   Übergänge. „History“ zeigt die Entscheidungen mit Zeit und Bearbeiter in den
+   gespeicherten Daten. Wähle für „Trace path“ zwei Leiter- oder Anschluss-IDs,
+   z. B. T1.A und L4.1. „Use pick“ übernimmt eine eindeutige Bildauswahl.
+   „Export…“ speichert die Netztabelle als CSV oder den vollständigen Entwurf
+   mit Historie als JSON. „Net variants…“ vergleicht den aktuellen Entwurf A
+   mit getrennten Layern in B. Mehrere Vias mit identischen Endpunkten bilden
+   eine gemeinsame Frage.
+
+Die Zuordnungen sind optische Hypothesen. Leiter können den Bildrand
+überschreiten. Ein fehlender Pfad beweist keine elektrische Trennung.
+Bestätigte Projektverbindungen und Quellbilder bleiben unverändert. Nach
+Änderungen an Bildern, Stacking, Kontaktdaten oder Active-Bewertungen bleibt
+der alte Lauf zur Ansicht erhalten. Starte für weitere Bewertungen einen
+neuen Scan. Änderungen an Via-Entscheidungen erfordern einen neuen
+Variantenvergleich. Netz-IDs gelten für den jeweiligen Stand des Entwurfs.
+
+MCP-Beispiele für 1.21
+-----------------------
+Verwende die IDs deines Projekts. Wähle einen der beiden Startaufrufe und
+frage get_analysis_job bis zum Abschluss ab. Die Regionszählung beginnt bei 0.
+
+start_multilayer_scan(layers=["Poly","M1","M2","M3"],
+  active_job_id="Active-ID", active_index=0)
+start_multilayer_scan(layers=["M1","M2"], roi=[100,100,320,640],
+  via_masks=["V12"])
+get_analysis_job(job_id="Scan-ID")
+get_multilayer_scan(job_id="Scan-ID", section="links", state="proposed")
+get_multilayer_preview(job_id="Scan-ID", layer="M1", link_id="V1.1", window=160)
+locate_multilayer_point(job_id="Scan-ID", xy=[150,200])
+trace_multilayer_net(job_id="Scan-ID", source="T1.A", target="L4.1")
+review_multilayer_link(job_id="Scan-ID", link_id="V1.1", decision="accepted",
+  expected_revision=0, note="Auf beiden Layern geprüft")
+get_multilayer_scan(job_id="Scan-ID", section="nets", reviewed_only=True)
+create_net_study(name="Leitungswege", job_id="Scan-ID")
+
+get_multilayer_scan liefert auch components, devices und history. Verwende
+für Änderungen jeweils die aktuelle revision und lade danach die Netze neu.
+Für den Bildvergleich fordere je Layer dieselbe link_id und Fenstergröße an.
 
 Präzisions-Stacking in 1.20
 ---------------------------

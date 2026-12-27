@@ -399,9 +399,10 @@ class AnalysisJobsDialog(QDialog):
         self.actions["cancel"].setEnabled(status in ("paused", "failed", "running", "queued"))
         active = bool(r and r["kind"] == "active")
         precision = bool(r and r["kind"] == "precision")
-        self.open_button.setText("Open stack" if precision else "Open detection" if active else "Open comparison")
+        multilayer = bool(r and r["kind"] == "multilayer")
+        self.open_button.setText("Open nets" if multilayer else "Open stack" if precision else "Open detection" if active else "Open comparison")
         self.open_button.setEnabled(bool((active and r["done"]) or
-                                         (status == "completed" and r and r["kind"] in ("precision", "consensus"))))
+                                         (status == "completed" and r and r["kind"] in ("precision", "consensus", "multilayer"))))
         if not r:
             self.description.setPlainText(
                 "No saved jobs. Start a search or a histogram, or open a project with jobs."
@@ -419,6 +420,9 @@ class AnalysisJobsDialog(QDialog):
             desc.append(
                 "Open comparison to inspect the synchronized images and export measurements."
             )
+        elif result and r["kind"] == "multilayer":
+            desc.append(f"Initial draft · {result['nets']} nets · {result['multilayer']} spanning layers · {result['devices']} devices")
+            desc.append("Open nets to see the current review state and inspect contacts.")
         elif result and r["kind"] == "precision":
             desc.append(f"{result['fit_points']} fit points · {result['check_points']} checks · {result['mode']}")
             desc.extend(result["issues"][:4])
@@ -501,6 +505,9 @@ class AnalysisJobsDialog(QDialog):
 
     def open_family(self):
         row = self.current()
+        if row["kind"] == "multilayer":
+            self.window.open_multilayer(row["job_id"])
+            return
         if row["kind"] == "precision":
             self.window.open_precision(row["job_id"])
             return

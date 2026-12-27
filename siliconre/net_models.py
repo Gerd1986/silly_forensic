@@ -227,7 +227,7 @@ def summarize_answers(base):
     for q in base["questions"]:
         kind, options = q["kind"], q["choices"]
         if kind in LINKS:
-            a[q["id"]] = "join"
+            a[q["id"]] = "join" if q.get("join_initial", True) else "apart"
             b[q["id"]] = "apart"
         elif kind == "contact":
             a[q["id"]] = options[0]
@@ -254,6 +254,8 @@ def solve(base, answers):
         x, y = sorted((root(a), root(b)), key=order.get)
         parent[y] = x
 
+    for a, b in base.get("fixed_links", []):
+        merge(a, b)
     qmap = {q["id"]: q for q in base["questions"]}
     for key, choice in answers.items():
         q = qmap.get(key)

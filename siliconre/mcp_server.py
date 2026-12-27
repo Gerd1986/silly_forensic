@@ -606,6 +606,8 @@ register_active_tools(server, PROJECT, _image_result)
 register_net_tools(server, PROJECT, _image_result)
 from precision_tools import register as register_precision_tools
 register_precision_tools(server, PROJECT, _image_result)
+from multilayer_tools import register as register_multilayer_tools
+register_multilayer_tools(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":
