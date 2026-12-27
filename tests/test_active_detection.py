@@ -256,6 +256,16 @@ class ActiveProjectTests(unittest.TestCase):
                 self.submit(**opts)
         self.assertEqual(jobs.recent(self.p), [])
 
+    def test_review_uses_same_resolved_project_path_as_worker(self):
+        # The GUI can hold a different spelling of the same Windows directory.
+        # Relative layer paths must produce the same source stamps in both processes.
+        key = self.submit()
+        jobs.run_worker(self.p)
+        alias = self.p / ".." / self.p.name
+        self.assertFalse(scan.read(alias, key)[0]["stale"])
+        record = scan.review(alias, key, 0, "T1")
+        self.assertEqual(record["status"], "candidate")
+
     def test_changed_source_blocks_results_and_review(self):
         key = self.submit(rois=self.rois[:1])
         jobs.run_worker(self.p)

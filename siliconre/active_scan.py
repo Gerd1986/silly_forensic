@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 
@@ -67,6 +68,8 @@ def prepare(
     poly_level=None,
     active_level=None,
 ):
+    # Match the worker's canonical root when the project uses relative layer paths.
+    project = Path(project).resolve()
     if family_job_id:
         if rois:
             raise ValueError("Choose either ROIs or a family, not both")
@@ -130,6 +133,7 @@ def prepare(
 
 
 def validate(db, project, opts):
+    project = Path(project).resolve()
     if opts["algorithm"] != detector.VERSION:
         raise ValueError("Detector changed. Start a new Active scan.")
     paths, frames, current = geometry(db, project, opts["layer"], opts["layers"], opts["same_grid"])
