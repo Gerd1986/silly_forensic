@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v2.0.0)'
+        description: 'Release tag (e.g. v2.1.0)'
         type: string
-        default: 'v2.0.0'
+        default: 'v2.1.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20, feature/siliconre-v1.21, feature/siliconre-v2.0]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20, feature/siliconre-v1.21, feature/siliconre-v2.0, feature/siliconre-v2.1]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -37,7 +37,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
-      - name: Test packaged desktop on detection, stacking, nets, schematics and simulation
+      - name: Test packaged desktop on project assistant, detection, stacking, nets and simulation
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
@@ -97,26 +97,25 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v2.0.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v2.1.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v2.0.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v2.1.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v2.0.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v2.1.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 2.0.0 adds interactive schematics and switch-level circuit simulation for the Windows desktop and MCP server.
-          - Download SiliconRE-Bundle-Windows-x64.zip and extract both complete folders into a new directory. Back up your project before upgrading.
-          - Open Analysis → Schematic and simulation... and try CMOS NAND, an inverter, a transmission gate or the SR latch.
-          - Choose Simulate in Multilayer nets, the Active scanner or a saved net variant. Manual MOS annotations are also supported.
-          - Inspect source images, drag switches, set supplies and clocks, step through probe traces and compare truth tables across saved revisions.
-          - Export SVG, PNG, CSV, VCD or a full experiment with samples as JSON. Simulation edits leave the source graph intact.
-          - MCP adds create_circuit, list_circuits, get_circuit, configure_circuit, simulate_circuit, get_circuit_diagram, get_circuit_source and compare_circuits.
-          - The MCP server retains its standard streams for the final executable shutdown flush.
-          This digital 0/1/X/Z model uses ideal bidirectional MOS switches. No analog voltages, current or physical timing are inferred. Verify image-derived assumptions independently.
+          SiliconRE 2.1.0 adds an automatic project assistant to the portable Windows desktop and MCP server.
+          - Extract SiliconRE-Bundle-Windows-x64.zip with both complete application folders. Back up your existing projects before upgrading.
+          - Open Project → Project assistant… and select the parent of Poly, M1 and further consecutive metal folders. Use a new project name.
+          - One MCP call starts the workflow. Try start_project_assistant(name="SiFo_New"). Optional preview_project_assistant and get_project_assistant are read-only.
+          - Import single images or stitch tile sets, sample image quality, run precision stacking and detect Active and transistor candidates.
+          - The assistant activates only a passing stack. A failed fit pauses net drafting for review. Completed mosaics survive interruptions.
+          - Inspect each multilayer draft and the HTML and JSON reports in the project reports folder. Pause, resume and cancel apply to the current subtask as well.
+          By default the scan covers up to three selected Poly regions, each at most 512 × 512 pixels. Check reported coverage and verify electrical hypotheses independently.
           German instructions, separate Windows packages and SHA256SUMS.txt are included in this release.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8

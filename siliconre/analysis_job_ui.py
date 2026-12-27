@@ -397,11 +397,12 @@ class AnalysisJobsDialog(QDialog):
         self.actions["pause"].setEnabled(status in ("running", "queued"))
         self.actions["resume"].setEnabled(status in ("paused", "failed", "running", "queued"))
         self.actions["cancel"].setEnabled(status in ("paused", "failed", "running", "queued"))
+        assistant = bool(r and r["kind"] == "assistant")
         active = bool(r and r["kind"] == "active")
         precision = bool(r and r["kind"] == "precision")
         multilayer = bool(r and r["kind"] == "multilayer")
-        self.open_button.setText("Open nets" if multilayer else "Open stack" if precision else "Open detection" if active else "Open comparison")
-        self.open_button.setEnabled(bool((active and r["done"]) or
+        self.open_button.setText("Open assistant" if assistant else "Open nets" if multilayer else "Open stack" if precision else "Open detection" if active else "Open comparison")
+        self.open_button.setEnabled(bool(assistant or (active and r["done"]) or
                                          (status == "completed" and r and r["kind"] in ("precision", "consensus", "multilayer"))))
         if not r:
             self.description.setPlainText(
@@ -505,6 +506,9 @@ class AnalysisJobsDialog(QDialog):
 
     def open_family(self):
         row = self.current()
+        if row["kind"] == "assistant":
+            self.window.open_assistant(row["job_id"])
+            return
         if row["kind"] == "multilayer":
             self.window.open_multilayer(row["job_id"])
             return

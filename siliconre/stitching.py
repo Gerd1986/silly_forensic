@@ -16,7 +16,7 @@ except ImportError:
     from tile_grid import tile_mode
 
 def stitch_images(paths,output,mode="scans",max_input_pixels=24_000_000,
-                  max_output_pixels=120_000_000):
+                  max_output_pixels=120_000_000, native_output=False):
     sources=[Path(p).resolve() for p in paths]
     if len(sources)<2:
         raise ValueError("Select at least two overlapping images")
@@ -41,6 +41,8 @@ def stitch_images(paths,output,mode="scans",max_input_pixels=24_000_000,
     if status!=cv2.Stitcher_OK or mosaic is None:
         raise ValueError(f"Automatic alignment failed (OpenCV status {status}). "
                          "Check overlap, texture, scale and scan order.")
+    if native_output and len(stitcher.component()) != len(sources):
+        raise ValueError("Some images could not be matched. Use a complete overlapping grid.")
     height,width=mosaic.shape[:2]
     if width*height>max_output_pixels:
         raise ValueError("Stitched image exceeds output size limit")
@@ -48,8 +50,14 @@ def stitch_images(paths,output,mode="scans",max_input_pixels=24_000_000,
     target.parent.mkdir(parents=True,exist_ok=True)
     temporary=target.with_name(target.stem+".partial"+target.suffix)
     try:
-        Image.fromarray(cv2.cvtColor(mosaic,cv2.COLOR_BGR2RGB)).save(temporary,
-                                                                     compression="tiff_lzw")
+        rgb = cv2.cvtColor(mosaic, cv2.COLOR_BGR2RGB)
+        if native_output:
+            # The assistant measures native ROIs in this mosaic. Make them
+            # memory-mappable without requiring a separate LZW codec.
+            import tifffile
+            tifffile.imwrite(temporary, rgb, photometric="rgb")
+        else:
+            Image.fromarray(rgb).save(temporary, compression="tiff_lzw")
         temporary.replace(target)
         metadata={"method":"opencv_stitcher","mode":mode,
                   "sources":[str(p) for p in sources],

@@ -2,11 +2,61 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 2.0.0 · interactive schematics and MOS switch simulation
+## SiliconRE 2.1.0 · automatic project assistant
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v2.0.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v2.1.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Start a project in one operation
+
+Open **Project → Project assistant…**, select the folder containing the layer
+directories, choose a fresh project name and click **Create and run**. **Check
+folders** is an optional preview. The assistant uses the same durable job queue
+and inspection dialogs as the individual tools. Reopen the assistant to check
+progress, open the HTML report or review the stack, Active scan and net drafts.
+The desktop and MCP client each select their own project.
+
+From MCP, a single write call starts the whole workflow.
+
+```text
+start_project_assistant(name="SiFo_New")
+```
+
+- **Inputs** — The first configured image and project roots default to
+  `Downloads/bildlayer` and `Documents/SiliconRE` under the user profile. The
+  assistant recognizes Poly (or Polysilicon), M1 (or Metal 1) and consecutive
+  metals through M5, ignoring case. Specify `folder` and `parent` to change roots
+  within the configured directories. Use `folders=["gate","metal-a","metal-b"]`
+  to map custom direct subfolders to Poly, M1, M2 in that order. Additional
+  directories are listed as skipped. An existing project is never replaced.
+- **Import** — A single image stays linked at its original path. Complete
+  `Tile_ROW-COL` grids use native mosaic stitching, including uint16 grayscale
+  and optional `overlap_percent=[x,y]`. Small unordered 8-bit sets use image
+  matching (up to 48 files, 24 MP per frame, 96 MP combined). Missing grid
+  cells, duplicate coordinates or unmatched frames require correction.
+- **Registration** — The worker samples native contrast, intensity limits and
+  neighbour differences, then fits a Poly-referenced precision stack. By default
+  it selects a passing proposal only if the selection has never been changed.
+  With `auto_activate=false`, or if quality checks fail, the independent Poly
+  scan still runs. Activate a passing precision model for those layers and
+  resume the assistant before drafting nets. There is no implicit identity fit.
+- **Scope** — Default scan pitch is 22 px. The assistant ranks disjoint Poly windows
+  by sampled contrast, edge strength and clipping, then chooses up to three
+  windows (each at most 512 × 512 px). Set `max_regions` to 1–16, or specify
+  `rois=[[x,y,w,h],...]` with 1–16 disjoint regions, 8–1536 px per side. The
+  report records exact coverage. Quality samples and image-derived candidates
+  require review. Net drafts are independent per region. The assistant never
+  accepts a contact, transistor or connection into the reviewed graph.
+- **Progress and recovery** — `preview_project_assistant()` is optional and
+  read-only. Read `get_project_assistant()` in the active project, optionally
+  with `job_id` and `include_samples=true`. Use the assistant ID with
+  `pause_analysis`, `resume_analysis` or `cancel_analysis`. A pause also stops
+  the current subtask at its checkpoint. An unfinished mosaic restarts from
+  its original tiles. Published layers stay in place. Cancellation is final.
+  See `reports/Project-Assistant.html` and `reports/Project-Assistant.json` in
+  the project for snapshots and job IDs. Client approval prompts depend on
+  client settings. The workflow does not modify those settings.
 
 ### Explore a schematic and simulate a circuit
 

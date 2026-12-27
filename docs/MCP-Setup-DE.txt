@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v2.0.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v2.1.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,69 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=2.0.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=2.1.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Automatischer Projektassistent in 2.1
+------------------------------------
+Programm
+1. Wähle Project → Project assistant… und gib einen neuen Projektnamen ein.
+   Als Bildquelle dient standardmäßig %USERPROFILE%\Downloads\bildlayer,
+   als Ziel %USERPROFILE%\Documents\SiliconRE. „Browse…“ ändert den Ordner.
+   Bestehende Projektordner werden nicht überschrieben.
+2. Lege pro Ebene einen direkten Unterordner an, etwa poly, m1, m2, m3.
+   Poly und M1 sind erforderlich, weitere Metalllagen bis M5 müssen lückenlos
+   folgen. Bei eigenen Bezeichnungen trägst du unter „Layer folders“ die
+   Ordnernamen in Reihenfolge von Poly nach oben ein, durch Kommas getrennt.
+3. „Check folders“ zeigt die erkannte Reihenfolge und übersprungene Ordner.
+   Du kannst mit „Create and run“ auch direkt starten. Ein einzelnes Bild
+   bleibt am Originalpfad verknüpft. Verschiebe oder ändere es später nicht.
+   Bei Kacheln verwende ein vollständiges Raster mit Namen wie Tile_0-0.tif
+   und Tile_0-1.tif. Die Überlappung wird automatisch bestimmt. Bekannte
+   Prozentwerte kannst du als X,Y eingeben. Kleine ungeordnete 8-Bit-Serien
+   werden per Bildabgleich zusammengesetzt. Prüfe anschließend die Nähte.
+4. Unter „Progress and results“ siehst du die Qualität der Stichproben, den
+   Fortschritt der Teilaufträge und die Entwürfe. Du kannst das Fenster schließen
+   und später im selben Projekt erneut aufrufen. Der Bericht liegt unter
+   reports\Project-Assistant.html. Die JSON-Datei daneben enthält Messwerte,
+   Bildausschnitte als Koordinaten, Warnungen und die Auftrags-IDs.
+5. Nur ein bestandener Präzisions-Stack wird automatisch ausgewählt. Wenn die
+   Prüfung scheitert oder du die automatische Aktivierung abgewählt hast, läuft
+   der Poly-Scan weiter. Vor den Netzentwürfen pausiert der Assistent. Öffne
+   „Precision stack…“, prüfe die Passpunkte, korrigiere bei Bedarf die Ausrichtung
+   und aktiviere einen geprüften Stack aller Ebenen mit Poly als Referenz.
+   Klicke dann „Resume“. „Cancel“ beendet den Lauf endgültig.
+
+MCP
+Ein einzelner Schreibauftrag startet das neue Projekt mit den Standardpfaden.
+  start_project_assistant(name="SiFo_Neu")
+Optionale Vorschau ohne Änderungen und spätere Statusabfrage
+  preview_project_assistant()
+  get_project_assistant()
+Für angepasste Bilder und größere Stichproben kannst du z. B. aufrufen
+  start_project_assistant(name="Probe_B", folder="Serie_B", max_regions=6, pitch=22)
+  get_project_assistant(include_samples=true)
+Die drei folgenden Aktionen verwenden jeweils die ID des Gesamtauftrags.
+  pause_analysis(job_id="…")
+  resume_analysis(job_id="…")
+  cancel_analysis(job_id="…")
+Beim Fortsetzen bleiben fertige Mosaike erhalten. Eine noch nicht fertig
+geschriebene Ebene wird aus den Kacheln neu aufgebaut. Bei einem Neustart
+ggf. zuerst dasselbe Projekt mit open_project öffnen. Für separate lokale
+Überwachung siehe SiliconRE-Worker.cmd weiter unten. Die Häufigkeit von
+Zugriffsbestätigungen hängt weiterhin vom MCP-Client ab.
+
+Grenzen der Auswertung
+Die Qualitätskontrolle misst Kontrast, Randwerte und lokale Helligkeitswechsel
+in Stichproben. Der automatische Scan wählt standardmäßig bis zu drei getrennte
+Poly-Ausschnitte mit maximal 512 × 512 Pixeln. Der Bericht nennt den Flächenanteil.
+Mit max_regions sind bis zu 16 Ausschnitte möglich. Alternativ gibst du
+rois=[[x,y,Breite,Höhe],…] in Poly-Pixeln an (1–16 getrennte Fenster mit
+8–1536 Pixeln je Seite). Die Netzentwürfe gelten jeweils für einen Ausschnitt.
+Prüfe Active-Flächen, Transistoren, Kontakte und Randnetze vor der Simulation.
+Der Assistent bestätigt keine elektrischen Verbindungen.
 
 Interaktiver Schaltplan und Simulation in 2.0
 -----------------------------------------------

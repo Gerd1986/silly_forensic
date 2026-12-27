@@ -232,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 2.0.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 2.1.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -242,6 +242,8 @@ class MainWindow(QMainWindow):
         self.job_monitor.setInterval(3000)
         self.job_monitor.timeout.connect(lambda: recover(self.project))
         self.job_monitor.timeout.connect(self.refresh_precision_overlay)
+        self.assistant_project = None
+        self.job_monitor.timeout.connect(self.refresh_assistant_layers)
         self.job_monitor.start()
         self.current_layer = None
         self.viewer = Viewer(self)
@@ -264,6 +266,7 @@ class MainWindow(QMainWindow):
             ("Precision stacking...", self.open_precision),
             ("Layer stack and cell library", self.open_stack_library),
             ("Tile seams and mosaic versions", self.open_seam_review),
+            ("Project assistant...", self.open_assistant),
             ("New project", self.new_project),
             ("Open project", self.open_project),
             ("Stitch selected SEM images", self.import_images),
@@ -312,7 +315,7 @@ class MainWindow(QMainWindow):
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
-            "Project": {"New project", "Open project"},
+            "Project": {"Project assistant...", "New project", "Open project"},
             "Layers": {"Precision stacking...", "Tile seams and mosaic versions", "Layer stack and cell library", "Stitch selected SEM images", "Stitch SEM image folder", "Overlay layer",
                        "Manual overlay correction...", "Move overlay", "Auto-align overlay", "Build TIFF pyramid"},
             "Annotations": {"Mark point", "Clear all annotations..."},
@@ -357,10 +360,53 @@ class MainWindow(QMainWindow):
             if title == "Clear all annotations...":
                 menus[group].addSeparator()
             menus[group].addAction(action)
-            if title in {"Open project", "Pointer / neutral", "Mark point", "Move overlay", "Overlay layer", "Fit"}:
+            if title in {"Project assistant...", "Open project", "Pointer / neutral", "Mark point", "Move overlay", "Overlay layer", "Fit"}:
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_assistant(self, key=""):
+        from assistant_ui import AssistantDialog
+        try:
+            dialog = AssistantDialog(self, key if isinstance(key, str) else "")
+            dialog.exec()
+            dialog.deleteLater()
+            self.refresh_assistant_layers()
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, "Project assistant", str(exc))
+
+    def show_assistant_project(self, project):
+        viewer = self.viewer
+        viewer.set_mouse_mode("pointer")
+        for item in (viewer.pix, viewer.overlay):
+            if item:
+                item.close()
+        viewer.scene_.clear()
+        viewer.pix = viewer.overlay = viewer._overlay_clip = None
+        self.research.items.clear()
+        self.research.records.clear()
+        self.research.active_region = self.current_layer = self.overlay_layer = None
+        self.project = self.assistant_project = project
+        self.refresh_layers()
+        self.refresh_assistant_layers()
+
+    def refresh_assistant_layers(self):
+        if not self.project or self.project != self.assistant_project:
+            return
+        from analysis_jobs import recent
+        try:
+            with self.db() as db:
+                names = [name for name, in db.execute("SELECT name FROM layers ORDER BY name")]
+            known = {self.layers.item(i).text() for i in range(self.layers.count())}
+            self.layers.addItems([n for n in names if n not in known])
+            last = recent(self.project, 1, kind="assistant")
+            if last:
+                job = last[0]
+                self.statusBar().showMessage(f"Project assistant · {job['status']} · {job['message']}")
+            if not last or last[0]["status"] in ("completed", "cancelled"):
+                self.assistant_project = None
+        except (sqlite3.Error, ValueError, OSError):
+            pass  # The worker may be publishing a mosaic. Try the next refresh.
 
     def open_circuit(self):
         if not self.project:
@@ -1517,6 +1563,24 @@ def main():
             with window.db() as db:
                 ensure_project_schema(db)
             window.show()
+            from assistant_ui import AssistantDialog, summary
+            from assistant_plan import plan
+            from project_session import ProjectSession
+            import tifffile
+            import numpy as np
+            source = window.project / "Input"
+            for name in ("poly", "m1"):
+                (source / name).mkdir(parents=True)
+                tifffile.imwrite(source / name / "example.tif", np.full((90, 90), 31011, np.uint16))
+            assistant = AssistantDialog(window)
+            discovered = plan(ProjectSession({"SILICONRE_SOURCE_ROOTS": str(source)}, desktop=True))
+            assistant.preview.setHtml(summary(discovered, {}))
+            assistant.show()
+            app.processEvents()
+            if (not assistant.isVisible() or assistant.limit.value() != 3 or not assistant.activate.isChecked()
+                    or "M1" not in assistant.preview.toPlainText()):
+                raise RuntimeError("The project assistant did not initialize")
+            assistant.close()
             dialog = AnalysisJobsDialog(window)
             dialog.show()
             app.processEvents()

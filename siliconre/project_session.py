@@ -60,7 +60,8 @@ def project_database(path):
 
 
 class ProjectSession:
-    def __init__(self, environ=None):
+    def __init__(self, environ=None, *, desktop=False):
+        self.desktop = desktop
         env = os.environ if environ is None else environ
         self._lock = threading.RLock()
         self._pin = ContextVar("siliconre_project", default=_UNPINNED)
@@ -81,7 +82,7 @@ class ProjectSession:
             if not source_configured:
                 self.source_roots = _unique([*self.source_roots, initial])
         self._active = None
-        self._state_path = self.default_root/".siliconre_active_project.json" if not explicit else None
+        self._state_path = self.default_root/".siliconre_active_project.json" if not explicit and not desktop else None
         if _inside(initial,self.project_roots) and (initial/_DB).is_file():
             try:
                 project_database(initial)

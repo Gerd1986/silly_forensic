@@ -205,25 +205,30 @@ def status(db, project):
 
 def select(project, key, expected_revision):
     with jobs.connection(project, True) as db:
-        if geo.state(db)["revision"] != expected_revision:
-            raise ValueError("Precision selection changed. Reload first.")
-        body = dict(job_id=key, layers=[])
-        if key:
-            report, config = load(db, key)
-            validate(db, project, config)
-            summary = report["summary"]
-            if not summary["ready"]:
-                raise ValueError("Quality checks failed. Cannot activate this proposal.")
-            body.update(
-                models=report["models"],
-                pair_qc=True,
-                reference=config["reference"],
-                layers=config["layers"],
-                signature=config["signature"],
-                mode=summary["mode"],
-            )
-        stack.put(db, "precision_state", body, "active", expected_revision or None)
-        return status(db, project)
+        return select_in_transaction(db, project, key, expected_revision)
+
+
+def select_in_transaction(db, project, key, expected_revision):
+    """The assistant checkpoints its decision and the selected model together."""
+    if geo.state(db)["revision"] != expected_revision:
+        raise ValueError("Precision selection changed. Reload first.")
+    body = dict(job_id=key, layers=[])
+    if key:
+        report, config = load(db, key)
+        validate(db, project, config)
+        summary = report["summary"]
+        if not summary["ready"]:
+            raise ValueError("Quality checks failed. Cannot activate this proposal.")
+        body.update(
+            models=report["models"],
+            pair_qc=True,
+            reference=config["reference"],
+            layers=config["layers"],
+            signature=config["signature"],
+            mode=summary["mode"],
+        )
+    stack.put(db, "precision_state", body, "active", expected_revision or None)
+    return status(db, project)
 
 
 def refit(project, key, excluded):

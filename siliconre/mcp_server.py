@@ -624,6 +624,8 @@ from multilayer_tools import register as register_multilayer_tools
 register_multilayer_tools(server, PROJECT, _image_result)
 from circuit_tools import register as register_circuit_tools
 register_circuit_tools(server, PROJECT, _image_result)
+from assistant_tools import register as register_assistant_tools
+register_assistant_tools(server, PROJECT)
 
 
 if __name__ == "__main__":

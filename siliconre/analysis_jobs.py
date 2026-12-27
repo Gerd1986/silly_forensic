@@ -150,7 +150,7 @@ def watch(project):
     """Foreground mode for clients which end their entire Windows process tree."""
     project = Path(project).resolve()
     project_database(project)
-    print(f"SiliconRE 2.0.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
+    print(f"SiliconRE 2.1.0  |  {project}\nWatching project jobs. Stop with Ctrl+C.", flush=True)
     try:
         while True:
             try:
@@ -162,6 +162,11 @@ def watch(project):
             time.sleep(1)
     except KeyboardInterrupt:
         return
+
+
+# Only a folder explicitly selected in the desktop UI may extend this process's
+# default source roots. Never derive such permissions from a stored project.
+desktop_sources = {}
 
 
 def launch(project):
@@ -177,13 +182,16 @@ def launch(project):
         if os.name == "nt"
         else dict(start_new_session=True)
     )
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    if project in desktop_sources and not env.get("SILICONRE_SOURCE_ROOTS"):
+        env["SILICONRE_SOURCE_ROOTS"] = str(desktop_sources[project])
     child = subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         close_fds=True,
-        env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
+        env=env,
         **extra,
     )
     # Reap a short-lived second worker when the original process stays open.
@@ -213,7 +221,9 @@ def enqueue(db, project, kind, opts):
         >= 32
     ):
         raise ValueError("At most 32 queued/running jobs per project")
-    if kind == "scan":
+    if kind == "assistant":
+        total = len(opts["steps"])
+    elif kind == "scan":
         job = cells.start_search(db, project, **opts)
         total = job["total"]
         opts = dict(search_id=job["id"], template_id=job["template_id"])
@@ -279,34 +289,45 @@ def submit(project, kind, **opts):
     return submit_many(project, [(kind, opts)])[0]
 
 
-def control(project, key, action):
-    with connection(project, True) as db:
-        r = record(db, key)
-        status = r["status"]
-        if action == "resume" and status in ("paused", "failed", "queued", "running"):
-            # Re-wake an interrupted process. A live worker keeps ownership.
-            if status != "running":
-                db.execute(
-                    """UPDATE analysis_jobs SET status='queued',updated_at=?,error=NULL,
-                              message='Queued for resume' WHERE job_id=?""",
-                    (now(), key),
-                )
-        elif action == "pause" and status in ("running", "queued", "paused"):
+def _control_one(db, key, action):
+    r = record(db, key)
+    status = r["status"]
+    if action == "resume" and status in ("paused", "failed", "queued", "running"):
+        # Re-wake an interrupted process. A live worker keeps ownership.
+        if status != "running":
             db.execute(
-                "UPDATE analysis_jobs SET status='paused',updated_at=?,message='Paused at last checkpoint' WHERE job_id=?",
+                """UPDATE analysis_jobs SET status='queued',updated_at=?,error=NULL,
+                          message='Queued for resume' WHERE job_id=?""",
                 (now(), key),
             )
-        elif action == "cancel":
-            if status not in ("completed", "cancelled"):
-                db.execute(
-                    "UPDATE analysis_jobs SET status='cancelled',updated_at=?,message='Cancelled' WHERE job_id=?",
-                    (now(), key),
-                )
-        else:
-            raise ValueError("Cannot " + action + " a " + status + " job")
+    elif action == "pause" and status in ("running", "queued", "paused"):
+        db.execute(
+            "UPDATE analysis_jobs SET status='paused',updated_at=?,message='Paused at last checkpoint' WHERE job_id=?",
+            (now(), key),
+        )
+    elif action == "cancel":
+        if status not in ("completed", "cancelled"):
+            db.execute(
+                "UPDATE analysis_jobs SET status='cancelled',updated_at=?,message='Cancelled' WHERE job_id=?",
+                (now(), key),
+            )
+    else:
+        raise ValueError("Cannot " + action + " a " + status + " job")
+
+
+def control(project, key, action):
+    with connection(project, True) as db:
+        from project_assistant import related, publish_status
+        _control_one(db, key, action)
+        parent, child = related(db, key)
+        for other in (parent, child):
+            if other and other != key and record(db, other)["status"] not in ("completed", "cancelled"):
+                _control_one(db, other, action)
+        if parent:
+            publish_status(db, project, parent)
         response = snapshot(project, record(db, key))
     if action == "resume":
-        wake(project, [key])
+        wake(project, list({key, parent, child} - {None}))
     return response
 
 
@@ -455,10 +476,11 @@ def measure_step(project, r, opts):
 def stitch_step(project, key, opts):
     from project_session import ProjectSession
 
-    source, files = ProjectSession().source_files(opts["folder"])
+    session = ProjectSession()
+    source, files = session.source_files(opts["folder"])
 
     def check_inputs():
-        if stack.fingerprint([stack.stamp(p) for p in files]) != opts["source_revision"]:
+        if stack.fingerprint([stack.stamp(p) for p in session.source_files(source)[1]]) != opts["source_revision"]:
             raise ValueError("Source tiles changed. Reinspect the folder")
 
     check_inputs()
@@ -481,6 +503,11 @@ def stitch_step(project, key, opts):
     path = project_database(project)
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=20)) as db, db:
         db.row_factory = sqlite3.Row
+        if opts.get("method") == "matching":
+            from stitching import stitch_images
+            runs.publish_files(db, project, opts["layer"],
+                lambda output: stitch_images(files, output, native_output=True), on_publish=publish)
+            return
         runs.import_folder(
             db,
             project,
@@ -508,7 +535,7 @@ def run_worker(project):
             with connection(project, True) as db:
                 ensure(db)
                 row = db.execute("""SELECT * FROM analysis_jobs WHERE status IN ('queued','running')
-                    ORDER BY status='running' DESC,rowid LIMIT 1""").fetchone()
+                    ORDER BY kind='assistant',status='running' DESC,rowid LIMIT 1""").fetchone()
                 if not row:
                     owner.rollback()
                     return
@@ -520,7 +547,10 @@ def run_worker(project):
                     )
             try:
                 opts = json.loads(row["options"])
-                if row["kind"] == "scan":
+                if row["kind"] == "assistant":
+                    from project_assistant import step
+                    step(project, row, opts)
+                elif row["kind"] == "scan":
                     scan_step(project, key, opts)
                 elif row["kind"] == "multilayer":
                     from multilayer_jobs import step
@@ -545,6 +575,9 @@ def run_worker(project):
                             WHERE job_id=? AND status='running'""",
                         (now(), f"{type(exc).__name__}: {exc}"[:1000], key),
                     )
+                    if row["kind"] == "assistant":
+                        from project_assistant import publish_status
+                        publish_status(db, project, key)
 
 
 if __name__ == "__main__":
