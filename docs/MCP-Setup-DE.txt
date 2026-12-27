@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v1.21.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v2.0.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,113 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=1.21.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=2.0.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Interaktiver Schaltplan und Simulation in 2.0
+-----------------------------------------------
+Schnelltest mit dem NAND-Gatter
+1. Öffne ein Projekt und wähle Analysis → Schematic and simulation….
+   Unter „Open source…“ findest du „Examples“ und „CMOS NAND“. Ohne
+   gespeicherten Versuch startet die Ansicht mit diesem Beispiel.
+2. Schalte A oder B per Doppelklick auf den Netznamen um. „Truth table“
+   ergibt für die Eingänge 00, 01, 10 und 11 am Ausgang Y die Werte 1, 1,
+   1 und 0. Wähle eine Zeile, um die leitenden Transistoren zu sehen.
+3. Probiere auch „Transmission gate“ mit „Run“. Am Ausgang Q wechseln
+   sich ein hoher und ein hochohmiger Zustand ab.
+
+Vom Chipbild zur Simulation
+1. Klicke im Active-Scanner, in „Multilayer nets…“ oder unter „Netlist
+   and revisions“ einer Variante auf „Simulate…“. Alternativ lädt „Open
+   source…“ diese Quellen sowie manuell eingetragene MOS-Transistoren.
+   Kontrolliere die Herkunft oberhalb des Plans.
+2. „Reviewed links only“ beschränkt die übernommenen Vias auf die im
+   Multilayer-Lauf bestätigten Übergänge. Offene Anschlüsse bekommen
+   eigene Netze. Der direkte Active-Import übernimmt vorgeschlagene
+   Verbindungen und jeweils die erste Kontaktalternative. Eine Variante
+   verwendet ihre eigenen Zuordnungen. Unbeantwortete Verbindungen bleiben
+   getrennt. Bei manuellen MOS-Einträgen entsprechen D und S den Bänken A/B.
+3. Wähle unter „Nets“ ein Netz. Gib ihm bei Bedarf einen Namen. Lege für
+   eine bekannte Versorgung unter „Drive“ den Wert 1 bzw. 0 fest. Bestätige
+   mit „Apply“. Bei echten Daten sind zunächst alle Netze ungetrieben.
+   „Z“ gibt ein Netz frei. „X“ steht für einen unbekannten Wert. „pull0“
+   und „pull1“ sind schwache Ansteuerungen. „clock“ beginnt bei 0 und
+   wechselt bei jedem Schritt, „clock_n“ beginnt bei 1.
+4. Markiere bis zu acht Eingänge mit „Truth input“ und bis zu 64 Messpunkte
+   mit „Probe“. Bestätige mit „Apply“. „Low“, „High“ und „Toggle“ ändern
+   einen Pegel direkt. Unter „Switches“ lassen sich NMOS und PMOS zuordnen,
+   Transistoren trennen, hinzufügen, umverdrahten und wiederherstellen.
+   Ungeklärte Typen bleiben „unknown“. Alle Änderungen gelten im Versuch.
+5. Klicke auf Netze, Leitungen und Transistoren. Nur Punkte verbinden
+   Leitungen an Kreuzungen. Verschiebe Transistoren mit der Maus. Ziehe
+   den Hintergrund zum Verschieben des Ausschnitts. Das Mausrad zoomt,
+   ein Rechtsklick passt den Plan ein. „Arrange“ stellt die automatische
+   Anordnung wieder her. „Inspect original position…“ zeigt den Original-
+   ausschnitt und die zugehörige Bildposition. Bei großen Schaltungen
+   zeigt der Plan bis zu 14 Schalter in der Umgebung der Auswahl. Die
+   Suche führt zu weiteren Netzen und Transistoren. Die Berechnung erfasst
+   das gesamte Modell mit bis zu 8192 Netzen und 2048 Schaltern.
+6. „Reset“ startet bei Schritt 0. „Step“ schaltet einen Schritt weiter.
+   „Run“ berechnet mehrere Schritte. Wähle eine Spalte in „Signals“ oder
+   eine Zeile unter „Samples“, um den Plan zu diesem Zeitpunkt zu sehen.
+   Beim Weiterrechnen ersetzt du die folgenden Messpunkte. Die Ansicht
+   behält bis zu 256 Schritte. Für lange Läufe oder große Ausschnitte
+   kann ein kleinerer Bereich erforderlich sein.
+7. „Truth table“ berechnet jede Zeile unabhängig mit Taktphase 0.
+   „Compare…“ vergleicht die Wahrheitstabellen mit einem gespeicherten
+   Versuch. Ordne die Eingänge und getrennt davon die Ausgangsmesspunkte
+   in derselben Reihenfolge zu. Unklare Pegel, Konflikte und instabile
+   Zustände führen zum Ergebnis „inconclusive“.
+8. „Save“ speichert Quelle, Schalter, Positionen, Eingänge, Namen und
+   Messpunkte als Projektversion. „Save copy…“ erstellt eine Kopie.
+   Bei geänderter Quelle bleibt der alte Versuch als historischer Stand
+   erhalten. Öffne die Quelle erneut für den aktuellen Stand. Die Funktion
+   zum Löschen von Markierungen behält gespeicherte Versuche bei.
+   „Export…“ speichert den sichtbaren Plan als SVG oder PNG, die Messreihen
+   als CSV oder VCD und den Versuch einschließlich Verlauf als JSON.
+
+Grenzen des Modells
+Das digitale Schaltermodell leitet bei NMOS mit Gate 1 und bei PMOS
+mit Gate 0 in beide Richtungen zwischen A und B. Die vorherige Probe dient
+als Startwert für Rückkopplungen. Ein schwebender Knoten speichert keine
+Ladung. X steht auch für widersprüchliche Treiber, Z für hochohmig. Unter
+„Diagnostics“ findest du sichere und mögliche Konflikte, unbekannte Typen,
+Zyklen und Abbrüche an der Iterationsgrenze. Teste beim Beispiel „SR latch“
+die Eingänge SET_N und RESET_N nacheinander mit 01, 11, 10, 11. Q zeigt
+dann 1, 1, 0, 0. Beide Eingänge gleichzeitig auf 0 sind im regulären
+Betrieb zu vermeiden. Analoge Spannungen, Ströme, Bulk-Effekte, Kapazitäten
+und reale Schaltzeiten bleiben offen. Die VCD-Zeitbasis von 1 ns pro Probe
+ist ein Anzeigeraster. Prüfe die Ergebnisse unabhängig am Bauteil.
+
+MCP-Beispiele für 2.0
+----------------------
+Ersetze die Platzhalter durch die zurückgegebenen IDs. Verwende für
+Zuordnungen immer die Netz-ID, auch wenn du einen Anzeigenamen vergibst.
+
+create_circuit(source="example", example="nand", name="NAND-Test")
+list_circuits()
+get_circuit(circuit_id="ID", section="nets")
+simulate_circuit(circuit_id="ID", truth_inputs=["A","B"], probes=["A","B","Y"])
+configure_circuit(circuit_id="ID", expected_revision=1,
+  changes={"drives":{"A":"clock","B":"1"},"probes":["A","B","Y"]})
+get_circuit_diagram(circuit_id="ID", steps=8, net_id="Y")
+simulate_circuit(circuit_id="ID", vectors=[{"A":"0"},{"A":"1"},{"B":"0"}])
+compare_circuits(circuit_id="ID", revision=1, other_id="ID", other_revision=2,
+  inputs=["A","B"], outputs=["Y"])
+
+create_circuit(source="multilayer", job_id="Scan-ID", reviewed_only=True)
+get_circuit_source(circuit_id="Schaltungs-ID", device_id="T1")
+create_circuit(source="variant", study_id="Studien-ID", variant_id="Varianten-ID")
+create_circuit(source="active", job_id="Active-ID", index=0)
+create_circuit(source="manual")
+
+Mit list_circuits(circuit_id="ID") erhältst du die Revisionen. Für Änderungen
+ist die aktuelle Revision nötig. Änderungen an Signalquellen und Typen werden
+pro Schlüssel zusammengeführt, Listen vollständig ersetzt. „changes“ bei
+simulate_circuit und get_circuit_diagram gilt nur für die aktuelle Anfrage.
+Verwende für weitere Ergebnisse offset und frame_limit.
 
 Automatische Netzrekonstruktion in 1.21
 ----------------------------------------

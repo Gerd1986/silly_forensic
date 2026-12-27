@@ -232,6 +232,7 @@ class MultilayerDialog(QDialog):
         self.only = QCheckBox("Reviewed links only")
         top.addWidget(self.only)
         self.variants = button(top, "Net variants…", self.study)
+        self.simulate_btn = button(top, "Simulate…", self.simulate)
         self.export_btn = button(top, "Export…", self.export)
         self.progress = QProgressBar()
         self.progress.setFixedHeight(15)
@@ -349,7 +350,7 @@ class MultilayerDialog(QDialog):
         self.filter.clear()
         for t in self.tables:
             t.setRowCount(0)
-        for q in (self.variants, self.export_btn, self.zoom, *self.review_buttons):
+        for q in (self.variants, self.simulate_btn, self.export_btn, self.zoom, *self.review_buttons):
             q.setEnabled(False)
         for q in (
             self.legend,
@@ -411,6 +412,7 @@ class MultilayerDialog(QDialog):
             )
             self.status.setToolTip("\n".join(r["warnings"]))
             self.variants.setEnabled(not r["stale"] and not self.only.isChecked())
+            self.simulate_btn.setEnabled(not r["stale"])
             self.export_btn.setEnabled(True)
             opts = [("All layers", "")] + [(n, n) for n in r["layers"]]
             entries(self.layer, opts, self.layer.currentData())
@@ -660,6 +662,14 @@ class MultilayerDialog(QDialog):
         )
         self.note.clear()
         self.read()
+
+    def simulate(self):
+        from circuit_store import from_job
+        from circuit_ui import open_circuit
+        bench = from_job(self.project, self.key, reviewed_only=self.only.isChecked())
+        if bench["base"]["source"]["revision"] != self.data["revision"]:
+            raise ValueError("Contact reviews changed. Refresh first.")
+        open_circuit(self.window, bench, self)
 
     def study(self):
         import net_variants

@@ -232,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 1.21.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 2.0.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -308,6 +308,7 @@ class MainWindow(QMainWindow):
             ("Active and transistor scanner...", self.open_active_scanner),
             ("Multilayer nets...", self.open_multilayer),
             ("Net variants and hypotheses...", self.open_net_variants),
+            ("Schematic and simulation...", self.open_circuit),
             ("Fit", lambda: self.viewer.fitInView(self.viewer.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)),
         ]
         groups = {
@@ -321,7 +322,7 @@ class MainWindow(QMainWindow):
                      "Connect vias across layers", "Suggest aligned via pairs"},
             "Devices": {"Add MOS transistor", "Delete MOS transistor", "Detect MOS candidates",
                         "Review MOS candidate", "Annotate logic cell"},
-            "Analysis": {"Multilayer nets...", "Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner...", "Net variants and hypotheses..."},
+            "Analysis": {"Schematic and simulation...", "Multilayer nets...", "Analyze debug port clues", "Analyze sequential logic", "Research evidence", "Native intensity analysis...", "Cell scanner and background jobs...", "Active and transistor scanner...", "Net variants and hypotheses..."},
             "Export": {"Export candidates CSV", "Export manual nets JSON", "Export vias JSON",
                        "Export reconstructed nets", "Export transistor netlist", "Export MOS candidates JSON"},
             "View": {"Pointer / neutral", "Fit"},
@@ -360,6 +361,16 @@ class MainWindow(QMainWindow):
                 toolbar.addAction(action)
         self.viewer.set_mouse_mode("pointer")
         self.statusBar().showMessage("Create or open a project to begin")
+
+    def open_circuit(self):
+        if not self.project:
+            QMessageBox.information(self, "Simulation", "Open a project first")
+            return
+        from circuit_ui import open_circuit
+        try:
+            open_circuit(self)
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, "Simulation", str(exc))
 
     def open_multilayer(self, key=""):
         if not self.project:
@@ -467,7 +478,7 @@ class MainWindow(QMainWindow):
             "Delete ALL annotations on ALL layers?\n\n"
             "This removes markers, trace/via/MOS candidates (including accepted and rejected), "
             "manual links, transistor annotations, logic cells, cell templates, searches, matches, net histories, variant studies and research evidence.\n"
-            "Images, layers and global/regional alignments are kept.\n"
+            "Images, layers, global/regional alignments and frozen simulation snapshots are kept.\n"
             "A database backup is created first; restore clear-all from that backup.\n"
             "Research undo/redo history is disabled across clear-all.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
@@ -1583,6 +1594,20 @@ def main():
             if nets.data["summary"]["multilayer"] != 0:
                 raise RuntimeError("Rejected link still joins two layers")
             nets.close()
+            import circuit_store
+            from circuit_ui import CircuitDialog
+            test = CircuitDialog(window, circuit_store.example("nand"))
+            test.show()
+            test.truth()
+            app.processEvents()
+            if ([r["values"]["Y"] for r in test.frames] != ["1","1","1","0"]
+                    or not test.canvas.drawing.positions or test.samples.rowCount() != 4):
+                raise RuntimeError("The interactive switch-level test failed")
+            test.load(circuit_store.from_job(window.project, nets_id))
+            if len(test.circuit["nets"]) != 2:
+                raise RuntimeError("The multilayer circuit did not respect the rejected link")
+            test.save()
+            test.close()
             window.viewer.show_image(window.project / "Poly.tif")
             window.viewer.pix.close()
             window.close()

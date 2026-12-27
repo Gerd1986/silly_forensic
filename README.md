@@ -2,11 +2,106 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 1.21.0 · automatic multilayer net reconstruction
+## SiliconRE 2.0.0 · interactive schematics and MOS switch simulation
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v1.21.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v2.0.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Explore a schematic and simulate a circuit
+
+**First run.** Open a project, choose **Analysis → Schematic and simulation…** and
+select **Open source… → Examples → CMOS NAND**. Double-click A and B on the
+drawing or select an input on the left and press **Toggle**. Check **Truth table**.
+With inputs 00, 01, 10 and 11 the Y column reads 1, 1, 1 and 0. Try **Transmission
+gate** with **Run** to see a high level alternating with a floating output.
+
+**Your project.** Choose **Simulate…** in Multilayer nets, the Active scanner or the
+**Netlist and revisions** tab of Net variants. The main dialog can also load manual
+MOS annotations, stored experiments, active scans and reconstructions. The first
+opening shows an example when no saved experiment exists. Check the source above
+the circuit before interpreting results.
+
+- Multilayer imports the current review state. Enable **Reviewed links only** before
+  opening to exclude unreviewed connections. Unmapped terminals become separate
+  open nets. Active imports proposed links and the first contact choices. A net
+  variant uses its own connections and device types. Unanswered links are separate.
+  Manual MOS annotations use accepted trace IDs and map drain/source to A/B.
+- Choose a net, name it and use **Drive** to assign supplies, inputs or weak pulls.
+  Click **Apply**. Mark up to eight truth variables and 64 waveform probes. A source
+  derived from real images starts with no inferred voltage supplies. Under
+  **Switches**, set nmos or pmos where justified. Unspecified devices remain unknown.
+  You can isolate, add, rewire or restore individual switches in the experiment.
+- **Inspect original position…** shows a source crop and its marked counterpart.
+  This refers to the original evidence, even for an experimentally rewired device.
+  Click wires, net labels and transistors to navigate. Drag a switch to reposition
+  it. Drag the background to pan, scroll to zoom, right-click to fit. Only marked
+  dots are junctions. For large graphs the drawing shows up to 14 switches in the
+  selected neighborhood. Search by ID or label to navigate. The full model is solved.
+- **Reset** starts at tick zero with current settings. **Step** and **Run** advance
+  the experiment. A drive change starts another sample. Select a waveform column
+  or a row in **Samples** to inspect that state. Advancing there replaces subsequent
+  samples. The display retains the most recent 256 samples. **Truth table** starts
+  each vector independently with clocks at tick zero. **Compare…** checks a second
+  saved circuit or revision with ordered input and output mappings. X, Z, contention,
+  possible shorts or unstable states make a comparison inconclusive.
+- **Save** records an immutable source snapshot and a revision of switch choices,
+  positions, labels, drives and probes in the project database. **Save copy…** forks
+  an experiment. A changed source is marked as historical. Reopen the current source
+  to pick up changes. Existing source images, original net studies, reviewed links
+  and annotations stay intact. The annotation reset retains saved circuits.
+  **Export…** writes SVG or PNG of the visible schematic, CSV or VCD of the probes,
+  or JSON with the full experiment and current sample history. Save settings to resume
+  configuration and export JSON to retain a specific run.
+
+**Model limits.** This is a four-state, zero-delay digital switch model. NMOS conducts
+at gate 1 and PMOS at 0. Both conduct in either direction between A and B. Definite
+drives outrank weak pulls. Z means floating. X means unknown, including conflicting
+drives. Uncertain connections can propagate X. Diagnostics separate actual conflicts
+from possible shorts. The preceding sample seeds feedback. Undriven floating nets
+do not retain charge. Cycles and the settling limit are reported explicitly.
+The two inputs of the example SR latch are active low. Set SET_N low and RESET_N
+high, release both high, then set RESET_N low and release it. Q should read 1,1,0,0.
+Avoid driving both low in normal operation. The model omits analog voltages, body
+effects, current, capacitance and process-specific timing. VCD uses a nominal
+1 ns index per sample solely for waveform viewers. Verify physical conclusions
+separately. Each model is bounded to 8192 nets and 2048 switches. Run smaller
+regions or shorter sequences if the simulation work limit is reached.
+
+#### MCP circuit workflow
+
+All project writes are opt-in. The following calls illustrate the arguments.
+Substitute the returned IDs and revisions. Use net IDs for drives and probes even
+after assigning display names.
+
+```python
+create_circuit(source="example", example="nand", name="NAND check")
+list_circuits()
+get_circuit(circuit_id="id", section="devices")
+simulate_circuit(circuit_id="id", truth_inputs=["A","B"], probes=["A","B","Y"])
+configure_circuit(circuit_id="id", expected_revision=1,
+                  changes={"drives":{"A":"clock","B":"1"},"probes":["A","B","Y"]})
+get_circuit_diagram(circuit_id="id", steps=8, net_id="Y")
+simulate_circuit(circuit_id="id", vectors=[{"A":"0"},{"A":"1"},{"B":"0"}])
+compare_circuits(circuit_id="id", revision=1, other_id="id", other_revision=2,
+                 inputs=["A","B"], outputs=["Y"])
+
+create_circuit(source="multilayer", job_id="scan-id", reviewed_only=True)
+get_circuit_source(circuit_id="scan-circuit-id", device_id="T1")
+create_circuit(source="variant", study_id="study-id", variant_id="variant-id")
+create_circuit(source="active", job_id="active-id", index=0)
+create_circuit(source="manual")
+create_circuit(source="custom", switches=[
+    {"id":"M1","kind":"nmos","G":"EN","A":"DATA","B":"Q"}],
+    settings={"drives":{"EN":"clock","DATA":"1"},"probes":["EN","Q"]})
+```
+
+Configuration maps are patched by key. Use null to clear a mapping. Lists are
+replaced as a whole. Use drives 0, 1, X, Z, pull0, pull1, clock, clock_n as strings.
+Types are nmos, pmos or unknown. The simulation and diagram tools accept temporary
+changes, initial feedback levels and up to 256 cumulative vectors. Read the next
+page with offset and frame_limit. list_circuits(circuit_id=...) lists revisions.
+MCP and the desktop use the same project-local store, solver and diagram layout.
 
 ### Reconstruct and check a circuit region
 
@@ -682,7 +777,7 @@ The v1.0 GUI adds **Add MOS transistor**, **Delete MOS transistor**, and **Expor
 
 The shared reconstructed connectivity graph resolves trace IDs to net names. **Export reconstructed nets** now includes manually annotated MOS devices in JSON, Verilog primitive instances (`nmos`/`pmos`, with gate/drain/source and no bulk modeling) and VHDL component instances (black boxes requiring an external implementation). **Export transistor netlist** writes a SPICE `.cir` file with MOS terminal order drain, gate, source, bulk; devices lacking bulk mapping are commented out, and transistor models must be supplied externally. The MCP server exposes `list_annotated_transistors()` and `get_spice_netlist()`.
 
-**Evidence limitations:** Device type, location and terminal associations are user annotations, not SEM-derived identifications. The software cannot yet automatically recognize individual transistors, extract channel geometry, infer functional logic, provide PDK models, or prove electrical continuity. VHDL black boxes are not simulation-ready without implementation. This v1.0 milestone is a preview until Windows CI and representative real SEM datasets have been validated.
+**Scope of the original v1.0 export.** Device type, location and terminal associations in this export come from manual annotations. VHDL black boxes require an implementation. The newer scanner and switch simulator produce hypotheses that require independent verification.
 
 ## v1.1 experimental automatic MOS crossing candidates
 Choose an imported POLY mask layer, zoom into an ROI under 12 MP, then click **Detect MOS candidates** and select the ACTIVE mask layer. Both masks must already be aligned, in the same pixel coordinate system and at the same scale. Select bright or dark foreground polarity for each mask. Otsu thresholding produces binary masks; connected components of their intersection become orange, unverified MOS crossing candidates. **Review MOS candidate** changes the review state (green accepted, red rejected); **Export MOS candidates JSON** saves their geometry. The SQLite records are not automatically converted into MOS devices and cannot silently alter a reconstructed netlist. MCP adds `list_mos_crossing_candidates(poly_layer="",status="")`.

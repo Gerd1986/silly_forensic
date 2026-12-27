@@ -77,6 +77,7 @@ class ActiveDialog(QDialog):
         self.progress = QLabel("No saved scan")
         top.addWidget(self.progress)
         self.multilayer_button = button(top, "Multilayer nets…", self.open_multilayer)
+        self.simulate_button = button(top, "Simulate…", self.simulate)
         self.variants_button = button(top, "Net variants…", self.open_variants)
         self.export_button = button(top, "Export region…", self.export)
         split = QSplitter()
@@ -307,6 +308,7 @@ class ActiveDialog(QDialog):
         self.select()
         self.warning.clear()
         self.multilayer_button.setEnabled(False)
+        self.simulate_button.setEnabled(False)
         self.variants_button.setEnabled(False)
         self.export_button.setEnabled(False)
         if self.sender() is not self.index:
@@ -330,6 +332,7 @@ class ActiveDialog(QDialog):
             if r["done"] and self.report is None:
                 self.report, self.maps = scan.read(self.project, key, self.index.value() - 1)
                 self.multilayer_button.setEnabled(not self.report.get("stale"))
+                self.simulate_button.setEnabled(not self.report.get("stale"))
                 self.variants_button.setEnabled(True)
                 self.export_button.setEnabled(True)
                 self.about()
@@ -503,6 +506,11 @@ class ActiveDialog(QDialog):
         self.populate()
         self.items.setCurrentRow(row)
         self.window.research.refresh()
+
+    def simulate(self):
+        from circuit_store import from_job
+        from circuit_ui import open_circuit
+        open_circuit(self.window, from_job(self.project, self.report["job_id"], self.report["index"]), self)
 
     def open_multilayer(self):
         from multilayer_ui import MultilayerDialog

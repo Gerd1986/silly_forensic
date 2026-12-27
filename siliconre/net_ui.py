@@ -198,6 +198,7 @@ class VariantDialog(QDialog):
         self.rev = combo([])
         row.addWidget(self.rev, 1)
         self.save_json = button(row, "Export netlist…", self.export_model)
+        self.simulate_btn = button(row, "Simulate…", self.simulate)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         versions_layout.addWidget(self.details)
@@ -303,6 +304,7 @@ class VariantDialog(QDialog):
             except (ValueError, OSError, sqlite3.Error) as exc:
                 self.stale = str(exc)
         self.custom.setEnabled(bool(self.base and not self.stale))
+        self.simulate_btn.setEnabled(bool(self.base and not self.stale))
         self.export_btn.setEnabled(bool(self.base))
         self.tabs.setTabEnabled(1, bool(self.base))
         options = [(f"{m['name']}  ·  r{m['revision']}", m["id"]) for m in self.models]
@@ -573,6 +575,13 @@ class VariantDialog(QDialog):
             self.show_model()
         except (ValueError, OSError, sqlite3.Error) as exc:
             self.details.setPlainText(str(exc))
+
+    def simulate(self):
+        from circuit_store import from_variant
+        from circuit_ui import open_circuit
+        snapshot = from_variant(self.project, self.base["id"], self.archive_model.currentData(),
+                                self.rev.currentData() or None)
+        open_circuit(self.parent(), snapshot, self)
 
     def model_data(self):
         return variants.export(

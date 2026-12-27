@@ -36,6 +36,20 @@ PROJECT = ProjectSession()
 
 
 class ProjectMCP(FastMCP):
+    async def run_stdio_async(self):
+        # Reuse the process streams. A second TextIOWrapper around each buffer
+        # closes the underlying handle on disposal, before the frozen launcher
+        # performs its final stdout flush.
+        import anyio
+        from mcp.server.stdio import stdio_server
+
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+        async with stdio_server(stdin=anyio.wrap_file(sys.stdin),
+                                stdout=anyio.wrap_file(sys.stdout)) as (reader, writer):
+            server = self._mcp_server
+            await server.run(reader, writer, server.create_initialization_options())
+
     async def call_tool(self, name, arguments):
         # The path proxy resolves to an immutable ContextVar snapshot for the
         # whole MCP operation, including calls that release a database early.
@@ -608,6 +622,8 @@ from precision_tools import register as register_precision_tools
 register_precision_tools(server, PROJECT, _image_result)
 from multilayer_tools import register as register_multilayer_tools
 register_multilayer_tools(server, PROJECT, _image_result)
+from circuit_tools import register as register_circuit_tools
+register_circuit_tools(server, PROJECT, _image_result)
 
 
 if __name__ == "__main__":

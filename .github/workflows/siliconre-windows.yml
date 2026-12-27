@@ -7,11 +7,11 @@ on:
         type: boolean
         default: false
       version:
-        description: 'Release tag (e.g. v1.21.0)'
+        description: 'Release tag (e.g. v2.0.0)'
         type: string
-        default: 'v1.21.0'
+        default: 'v2.0.0'
   push:
-    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20, feature/siliconre-v1.21]
+    branches: [main, feature/siliconre-v0.1, feature/mcp-research-writes, feature/stack-anchors-cell-library, feature/native-intensity, feature/siliconre-v1.17, feature/siliconre-v1.18, feature/siliconre-v1.19, feature/siliconre-v1.20, feature/siliconre-v1.21, feature/siliconre-v2.0]
     paths:
       - 'siliconre/**'
       - 'tests/**'
@@ -37,7 +37,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build portable application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name SiliconRE --paths siliconre siliconre/app.py
-      - name: Test packaged desktop on detection, stacking, multilayer nets and variants
+      - name: Test packaged desktop on detection, stacking, nets, schematics and simulation
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import subprocess; subprocess.run(['dist/SiliconRE/SiliconRE.exe','--check-installation'],timeout=60,check=True)"
@@ -97,24 +97,26 @@ jobs:
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         shell: pwsh
         env:
-          TAG: ${{ github.event_name == 'push' && 'v1.21.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v2.0.0' || inputs.version }}
         run: |
-          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v1.21.0' }
+          if ($env:TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Version must look like v2.0.0' }
       - name: Publish GitHub release
         if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) }}
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'push' && 'v1.21.0' || inputs.version }}
+          TAG: ${{ github.event_name == 'push' && 'v2.0.0' || inputs.version }}
         shell: pwsh
         run: |
           $notes = @'
-          SiliconRE 1.21.0 adds automatic multilayer net reconstruction to the Windows desktop and MCP server.
+          SiliconRE 2.0.0 adds interactive schematics and switch-level circuit simulation for the Windows desktop and MCP server.
           - Download SiliconRE-Bundle-Windows-x64.zip and extract both complete folders into a new directory. Back up your project before upgrading.
-          - Verify the alignment and open Analysis → Multilayer nets... or start from an Active scan to include gates and both diffusion banks.
-          - Choose two to six adjacent conductors. The scanner labels islands on native 8/16-bit images and evaluates masks, contact evidence and matched peaks across registered layers.
-          - Inspect contact sites, accept or reject links and trace paths between terminals or conductors. Compare A/B variants and export CSV or JSON with review history.
-          - MCP adds start_multilayer_scan, get_multilayer_scan, get_multilayer_preview, locate_multilayer_point, trace_multilayer_net and review_multilayer_link.
-          Drafts cover a region up to 1536 pixels per side. Verify the image evidence before drawing electrical conclusions. Original images and accepted project connections remain unchanged.
+          - Open Analysis → Schematic and simulation... and try CMOS NAND, an inverter, a transmission gate or the SR latch.
+          - Choose Simulate in Multilayer nets, the Active scanner or a saved net variant. Manual MOS annotations are also supported.
+          - Inspect source images, drag switches, set supplies and clocks, step through probe traces and compare truth tables across saved revisions.
+          - Export SVG, PNG, CSV, VCD or a full experiment with samples as JSON. Simulation edits leave the source graph intact.
+          - MCP adds create_circuit, list_circuits, get_circuit, configure_circuit, simulate_circuit, get_circuit_diagram, get_circuit_source and compare_circuits.
+          - The MCP server retains its standard streams for the final executable shutdown flush.
+          This digital 0/1/X/Z model uses ideal bidirectional MOS switches. No analog voltages, current or physical timing are inferred. Verify image-derived assumptions independently.
           German instructions, separate Windows packages and SHA256SUMS.txt are included in this release.
           '@
           $notes | Set-Content -Path release-notes.md -Encoding utf8
