@@ -47,7 +47,7 @@ h1{font-size:32px}h2{font-size:20px}table{width:100%;border-collapse:collapse;fo
 th{text-align:left;color:#326274;font-size:13px}td,th{padding:9px 10px 9px 0;border-bottom:1px solid #e1eaef;vertical-align:top}
 aside{background:#fff4d8;border-left:4px solid #c68011;color:#643704;margin:8px 0;padding:10px 14px}
 @media print{body{padding:0;background:white}header,section{break-inside:avoid;border:1px solid #b5c5ce}header,header small{color:#102e43}}
-</style><header><small>SILICONRE &nbsp; / &nbsp; PROJECT ASSISTANT &nbsp; 2.1</small>""",
+</style><header><small>SILICONRE &nbsp; / &nbsp; PROJECT ASSISTANT &nbsp; 2.2</small>""",
         f"<h1>{fmt(Path(data['project']).name)}</h1>",
         f"<p>{fmt(data['status'].upper())} · {data['done']}/{data['total']} steps · {fmt(data['message'])}</p>",
         f"<small>{fmt(data['updated_at'])} · {fmt(data['job_id'])}</small></header>",

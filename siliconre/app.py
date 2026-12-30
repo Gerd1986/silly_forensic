@@ -232,7 +232,7 @@ class Viewer(QGraphicsView):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("SiliconRE 2.1.0 - SEM Delayering")
+        self.setWindowTitle("SiliconRE 2.2.0 - SEM Delayering")
         self.resize(1300, 850)
         self.project = None
         # A desktop opened separately from the stdio client owns its own process
@@ -1598,13 +1598,15 @@ def main():
             with jobs.connection(window.project, True) as db:
                 db.execute("INSERT INTO layers VALUES('Poly','Poly.tif')")
                 key = jobs.enqueue(db, window.project, "active",
-                                   dict(layer="Poly", rois=[[0, 0, 170, 120]], pitch=10))
+                                   dict(layer="Poly", rois=[[0, 0, 170, 120]], pitch=10, adaptive=True))
             jobs.run_worker(window.project)
             scanner = ActiveDialog(window, key)
             scanner.show()
             app.processEvents()
             if (not scanner.isVisible() or not scanner.report or
-                    scanner.report["counts"]["transistors"] != 1 or not scanner.view.scene().items()):
+                    scanner.report["counts"]["transistors"] != 1 or not scanner.view.scene().items()
+                    or not scanner.report["adaptive"] or not scanner.report["candidates"][0]["centerline"]
+                    or not scanner.report["candidates"][0]["confidence"]):
                 raise RuntimeError("The Active scanner failed the 16-bit installation test")
             scanner.close()
             from net_ui import VariantDialog

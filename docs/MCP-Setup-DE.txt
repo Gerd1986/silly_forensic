@@ -1,4 +1,4 @@
-SiliconRE / SiliconRE-MCP v2.1.0 (Windows x64)
+SiliconRE / SiliconRE-MCP v2.2.0 (Windows x64)
 ================================================
 
 Installation / Update
@@ -12,10 +12,72 @@ Installation / Update
    Die EXE allein zu starten verbindet sie NICHT mit ChatGPT.
 4. Entferne eine alte SILICONRE_PROJECT-Einstellung, wenn der Server
    ohne vorhandenes Projekt starten soll. Der Client muss die neue
-   Tool-Liste einlesen. Teste get_active_project; server_version=2.1.0.
+   Tool-Liste einlesen. Teste get_active_project; server_version=2.2.0.
 5. Starte SiliconRE\SiliconRE.exe. Öffne dein Projekt mit Project → Open project.
    Die aktive Auswahl in Programm und MCP ist getrennt. Prüfe in beiden
    denselben Projektpfad. Die beiden _internal-Ordner getrennt lassen.
+
+Active und Transistoren in 2.2
+------------------------------
+1. Öffne Analysis → Active and transistor scanner… und wähle einen
+   Bildausschnitt. Die Option „Local thresholds“ berücksichtigt lokale
+   Helligkeitsunterschiede. Feste Werte haben pro Ebene Vorrang. Der
+   Projektassistent nutzt die adaptive Auswertung bei neuen Scans.
+2. Betrachte Poly, Active, Wells und mögliche Kontakte einzeln. Eine
+   registrierte Maske hat Vorrang. Ohne Well-Ebene bleiben großflächige
+   Helligkeitsunterschiede unbestätigte Hinweise. Die Mittellinie folgt
+   der Poly-Spur. Merged regions markiert mögliche Engstellen, ohne
+   gemeinsam genutzte Flächen automatisch zu trennen.
+3. Rejected zeigt für geprüfte und verworfene Komponenten die erste
+   nicht erfüllte Bedingung mit Messwerten. Bis zu 2.000 Detailzeilen je
+   Ausschnitt. Die Zähler und die Maske erfassen auch weitere Ablehnungen.
+   Für vorab fehlende Maskenpixel entsteht keine Komponente.
+4. Finger groups zeigt benachbarte parallele Strukturen einer Active-Fläche.
+   Die elektrische Verbindung bleibt offen. Der Ähnlichkeitswert vergleicht
+   auch gespiegelte Ausschnitte. Die optische Bewertung berücksichtigt
+   seitliche Flächen, Enden, Füllgrad und Kontakte. Sie ist keine
+   Wahrscheinlichkeit für einen funktionsfähigen Transistor.
+
+Lokales Modell
+1. Wähle im Scanner Local model… und eine Quelle. Die Option für Bewertungen
+   verwendet bestätigte und abgelehnte Transistorkandidaten. Alternativ
+   stehen CSV, JSON oder ein Standardzellenkatalog zur Verfügung.
+2. CSV hat die Kopfzeile layer,x,y,width,height,label,group,axis. Trennzeichen
+   Komma oder Semikolon. JSON enthält eine Liste von Objekten mit denselben
+   Feldern. Verwende Pixel der Projektschicht, Label 1 oder 0 und die Achse
+   vertical oder horizontal. Gib mindestens zwei verschiedene Beispiele je
+   Klasse an. Zusammengehörige Stellen benötigen denselben Gruppennamen.
+   Für die gruppenweise Prüfung braucht jede Klasse mindestens zwei Gruppen.
+3. Für den Standardzellenkatalog Katalog.json und Referenzen.zip zusammen
+   entpacken. Die Datei Referenzen.zip selbst geschlossen lassen. Die
+   Referenzen enthalten je 89 × 321 Grauwerte aus den Familien F1, G2a und
+   G2b. Der Vergleich benutzt vorläufig zugeordnete Stellen und Kontrollen
+   aus Zwischenräumen. Das Ergebnis gilt für diese Vorlagen. Prüfe neue
+   Zelltypen und andere Aufnahmebedingungen separat.
+4. Train and save legt die Modellversion in project.sqlite3 ab. Use local
+   model aktiviert sie für den nächsten Scan. Wartende Scans behalten die
+   bei der Einreichung gewählte Version. Das Modell liefert eine eigene
+   Bewertung und bestätigt keine Kandidaten automatisch.
+
+MCP-Aufrufe
+  start_active_scan(layer="Poly", rois=[[0,0,512,512]], adaptive=True)
+  list_active_candidates(job_id=…, include_outlines=True)
+  list_active_diagnostics(job_id=…, section="rejections", limit=20)
+  list_active_diagnostics(job_id=…, section="merged_regions")
+  list_active_diagnostics(job_id=…, section="finger_groups")
+  get_active_preview(job_id=…, mode="rejected")
+  get_active_preview(job_id=…, mode="merged")
+  train_active_model(source="reviews")
+  train_active_model(source="regions", samples=[…])
+  train_active_model(source="catalog", folder="…")
+  get_active_model()
+  start_active_scan(layer="Poly", rois=[[0,0,512,512]], adaptive=True,
+                    use_model=True)
+
+MCP verwendet ohne adaptive=True die bisherige Schwellenlogik. Wähle für
+den Katalog einen Ordner unter SILICONRE_SOURCE_ROOTS. Frühere Ergebnisse
+bleiben lesbar. Für neue Diagnosen und alte unvollständige Active-Aufträge
+einen neuen Scan starten. Bei einem Update beide Programme ersetzen.
 
 Automatischer Projektassistent in 2.1
 ------------------------------------

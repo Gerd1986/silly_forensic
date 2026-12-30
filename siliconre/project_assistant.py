@@ -242,7 +242,7 @@ def step(project, row, state):
                 db,
                 project,
                 "active",
-                dict(layer="Poly", rois=report["scan"]["rois"], pitch=plan["pitch"]),
+                dict(layer="Poly", rois=report["scan"]["rois"], pitch=plan["pitch"], adaptive=True),
             )
         elif phase == "nets":
             if not check_stack(db, project, report, names):

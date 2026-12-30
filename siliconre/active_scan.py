@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 
 import active_detection as detector
+import active_models
+import active_assessment
 import analysis_jobs as jobs
 import analysis_store as store
 import family_scan as family
@@ -67,9 +69,16 @@ def prepare(
     well_polarity="bright",
     poly_level=None,
     active_level=None,
+    adaptive=False,
+    use_model=False,
 ):
     # Match the worker's canonical root when the project uses relative layer paths.
     project = Path(project).resolve()
+    if type(adaptive) is not bool or type(use_model) is not bool:
+        raise ValueError("Adaptive mode and model selection must be booleans")
+    snapshot = active_models.latest(db) if use_model else None
+    if use_model and not snapshot:
+        raise ValueError("Train an optical model in this project before enabling it")
     if family_job_id:
         if rois:
             raise ValueError("Choose either ROIs or a family, not both")
@@ -117,6 +126,7 @@ def prepare(
         well_polarity=well_polarity,
         poly_level=poly_level,
         active_level=active_level,
+        adaptive=adaptive,
     )
     return dict(
         layer=layer,
@@ -128,13 +138,14 @@ def prepare(
         bits=info["bits"],
         family_job_id=family_job_id,
         params=params,
+        optical_model=snapshot,
         algorithm=detector.VERSION,
     )
 
 
 def validate(db, project, opts):
     project = Path(project).resolve()
-    if opts["algorithm"] != detector.VERSION:
+    if opts["algorithm"] not in (detector.VERSION, "od-1.18"):
         raise ValueError("Detector changed. Start a new Active scan.")
     paths, frames, current = geometry(db, project, opts["layer"], opts["layers"], opts["same_grid"])
     if current != opts["stack_revision"]:
@@ -161,6 +172,11 @@ def measure(db, project, opts, index):
         maps = jobs.part(db, family_id, -1)
         raw = np.where(maps["valid"], maps["median"], raw)
     report, data = detector.analyze(raw, roi, aux=aux, **opts["params"])
+    snapshot = opts.get("optical_model")
+    if snapshot:
+        report["model_summary"] = active_models.summary(snapshot)
+    active_assessment.assess(raw, report, data, opts["params"]["pitch"],
+                             snapshot["model"] if snapshot else None)
     report.update(
         layer=layer,
         index=index,
@@ -187,6 +203,8 @@ def measure(db, project, opts, index):
 
 
 def step(project, row, opts):
+    if opts["algorithm"] != detector.VERSION:
+        raise ValueError("Detector changed. Start a new Active scan to avoid mixing algorithms.")
     key, i = row["job_id"], row["done"]
     with jobs.connection(project) as db:
         report, maps = measure(db, project, opts, i)
@@ -202,6 +220,10 @@ def step(project, row, opts):
         totals = json.loads(current["output"] or "{}")
         for field, n in report["counts"].items():
             totals[field] = totals.get(field, 0) + n
+        if opts["params"].get("adaptive"):
+            for field in ("finger_groups", "merged_regions"):
+                totals[field] = totals.get(field, 0) + len(report[field])
+            totals["rejected"] = totals.get("rejected", 0) + report["rejection_total"]
         totals.update(regions=i + 1, bits=opts["bits"])
         status = "completed" if i + 1 == row["total"] else "running"
         db.execute(

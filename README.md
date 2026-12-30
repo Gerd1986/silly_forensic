@@ -2,11 +2,59 @@
 
 Windows-first SEM delayering reverse-engineering prototype.
 
-## SiliconRE 2.1.0 · automatic project assistant
+## SiliconRE 2.2.0 · local Active and transistor analysis
 
-The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v2.1.0)
+The [Windows x64 release](https://github.com/Gerd1986/silly_forensic/releases/tag/v2.2.0)
 includes a portable bundle with separate desktop and MCP directories. Extract the entire
 archive before launching either executable. See the [German setup guide](docs/MCP-Setup-DE.txt).
+
+### Inspect an optical crossing
+
+Open **Analysis → Active and transistor scanner…**. The desktop and the
+project assistant enable adaptive analysis for new scans. In MCP use
+`start_active_scan(layer="Poly", rois=[[0,0,512,512]], adaptive=True)`.
+The MCP default remains compatible with existing calls. Fixed cutoffs take
+precedence over local thresholds. A registered Active or well mask takes
+precedence over the corresponding inferred plane.
+
+- Follow the occupied row centers through sloping Poly. Inspect Active,
+  Poly, contact hints and broad well hypotheses independently. Possible
+  bridges flag narrow joins between larger cores while retaining the mask.
+- Review first-failure codes, measured values and locations with
+  `list_active_diagnostics(job_id=…, section="rejections")`. Additional
+  sections are `merged_regions` and `finger_groups`. Rejection counts and
+  masks cover all evaluated components. Detail pages cover the first 2,000
+  per region, with a truncation flag. Segmentation can miss a structure
+  entirely before there is a component to reject.
+- View `rejected` and `merged` with `get_active_preview`. Request
+  `include_outlines=True` in `list_active_candidates` for centerline points.
+  Similarity uses the nearest other gate patch in the same ROI under R0,
+  MX, MY and R180. Neighbouring parallel crossings in one OD area can form
+  a visual group. Common Poly in the mask is a separate observation.
+- Optical confidence combines bank support (40%), extension (30%), fill
+  (20%) and observed contact sides (10%). Inferred OD and suspected bridges
+  scale the score by 0.85 and 0.75 respectively. These are review heuristics.
+  No score, group, mask or model assigns an electrical connection.
+
+### Optional local learning
+
+Use **Local model…** or `train_active_model(source="reviews")` for confirmed
+and rejected transistor reviews. The GUI also reads labelled CSV or JSON.
+MCP accepts `source="regions", samples=[…]` with the same fields. Each row
+has layer, x, y, width, height, label (1 or 0), group and optional axis
+(vertical or horizontal). Supply at least two examples per class and group
+related patches together. For an existing 89 × 321 reference catalogue, use
+`source="catalog", folder="…"` with Katalog.json and Referenzen.zip in an
+allowed source folder. These labels compare provisional standard-cell sites
+to inter-band controls. Use the same image scale and check the domain shift.
+
+The local ridge classifier uses normalized 9 × 9 image samples and scale
+features. Validation holds out whole source groups when possible. Check
+`get_active_model()` before enabling `use_model=True`. The chosen numerical
+model is pinned to each scan. Model support is separate from the geometry
+score and never changes masks, reviews or nets. No outside service or extra
+Python package is required. Existing results remain readable. Restart
+unfinished scans from older detector versions to obtain fresh diagnostics.
 
 ### Start a project in one operation
 

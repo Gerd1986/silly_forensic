@@ -64,6 +64,40 @@ class ActiveMCPTests(unittest.TestCase):
                 )
                 self.assertEqual(second["candidates"][0]["id"], "T2")
                 self.assertEqual(len(second["candidates"][0]["outline"]), 4)
+                self.assertTrue(second["candidates"][0]["centerline"])
+                self.assertIn("confidence", second["candidates"][0])
+                self.assertEqual(second["candidates"][0]["similarity"]["id"], "T1")
+                groups = await call("list_active_diagnostics", job_id=key, section="finger_groups")
+                self.assertEqual(groups["items"][0]["members"], ["T1", "T2"])
+                self.assertNotIn("rejections", groups)
+                for mode in ("rejected", "merged"):
+                    image = await client.call_tool("get_active_preview", {"job_id": key, "mode": mode})
+                    self.assertFalse(image.isError)
+                    self.assertEqual(sum(f.type == "image" for f in image.content), 1)
+                self.assertFalse((await call("get_active_model"))["available"])
+                examples = [
+                    dict(layer="Poly", x=x, y=42, width=6, height=42, axis="vertical",
+                         label=label, group=group)
+                    for x, label, group in [(56, 1, "a"), (102, 1, "b"),
+                                            (35, 0, "a"), (80, 0, "b")]
+                ]
+                model = await call("train_active_model", source="regions", samples=examples)
+                self.assertEqual(model["counts"]["total"], 4)
+                self.assertEqual((await call("get_active_model"))["revision"], model["revision"])
+                local = await call("start_active_scan", layer="Poly", rois=[[0, 0, 180, 128]],
+                                   pitch=12, adaptive=True, use_model=True)
+                for _ in range(250):
+                    state = await call("get_analysis_job", job_id=local["job_id"])
+                    if state["status"] in ("failed", "completed"):
+                        break
+                    await asyncio.sleep(.1)
+                self.assertEqual(state["status"], "completed", state)
+                page = await call("list_active_candidates", job_id=local["job_id"], kind="transistor")
+                self.assertEqual(page["model_summary"]["revision"], model["revision"])
+                self.assertTrue(page["adaptive"])
+                self.assertIn("ml_score", page["candidates"][0])
+                self.assertEqual(page["candidates"][0]["status"], "candidate")
+                self.assertNotIn("model_summary", await call("list_active_candidates", job_id=key))
                 frames = await client.call_tool("get_active_preview", {"job_id": key})
                 self.assertFalse(frames.isError, str(frames.content)[:300])
                 images = [x for x in frames.content if x.type == "image"]

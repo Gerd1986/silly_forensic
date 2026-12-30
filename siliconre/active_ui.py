@@ -7,7 +7,7 @@ import sqlite3
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPen, QPolygonF
+from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -33,6 +33,7 @@ import analysis_jobs as jobs
 from image_regions import png_bytes
 from pairing_ui import SourceView
 from stack_ui import button, controls, visible
+from active_review_ui import TrainingDialog, model_details, optical_scores
 
 
 def combo(names):
@@ -53,7 +54,28 @@ def number(low, high, value):
 def panel(layout, title):
     group = QGroupBox(title)
     layout.addWidget(group)
-    return QFormLayout(group)
+    form = QFormLayout(group)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+    return form
+
+
+DIAGNOSTICS = {
+    "Finger groups": "finger_groups",
+    "Merged regions": "merged_regions",
+    "Rejected": "rejections",
+}
+
+
+def diagnostic_item(raw, category):
+    """Provide display geometry without turning a diagnostic into reviewable evidence."""
+    x, y, w, h = raw["box"]
+    return dict(
+        raw,
+        diagnostic=category,
+        center=[x + w / 2, y + h / 2],
+        outline=detector.bounds(x, y, w, h),
+        area_px=w * h,
+    )
 
 
 class ActiveDialog(QDialog):
@@ -63,12 +85,13 @@ class ActiveDialog(QDialog):
         self.project = window.project
         self.report = None
         self.maps = None
-        self.resize(1240, 774)
+        self.resize(1210, 650)
         self.setWindowTitle("Active and transistor scanner")
         root = QVBoxLayout(self)
         top = controls(root)
-        top.addWidget(QLabel("Saved scan"))
+        top.addWidget(QLabel("Scan"))
         self.jobs = combo([])
+        self.jobs.setToolTip("Saved scans in this project")
         top.addWidget(self.jobs, 1)
         button(top, "Reload", self.reload)
         top.addWidget(QLabel("Region"))
@@ -76,10 +99,13 @@ class ActiveDialog(QDialog):
         top.addWidget(self.index)
         self.progress = QLabel("No saved scan")
         top.addWidget(self.progress)
-        self.multilayer_button = button(top, "Multilayer nets…", self.open_multilayer)
+        self.multilayer_button = button(top, "Multilayer…", self.open_multilayer)
+        self.multilayer_button.setToolTip("Multilayer nets")
         self.simulate_button = button(top, "Simulate…", self.simulate)
-        self.variants_button = button(top, "Net variants…", self.open_variants)
-        self.export_button = button(top, "Export region…", self.export)
+        self.variants_button = button(top, "Variants…", self.open_variants)
+        self.variants_button.setToolTip("Net variants")
+        self.export_button = button(top, "Export…", self.export)
+        self.export_button.setToolTip("Export current region")
         split = QSplitter()
         root.addWidget(split, 1)
 
@@ -114,14 +140,15 @@ class ActiveDialog(QDialog):
             field = number(0, 1000000000, 0) if i < 2 else number(1, 1536, 256)
             form.addRow(k, field)
             self.coords.append(field)
-        self.use_view = button(left, "Use visible area · max 1536 px", self.set_region)
+        self.use_view = button(left, "Use visible area", self.set_region)
+        self.use_view.setToolTip("Center on the visible area, up to 1536 px per dimension.")
         self.use_view.setEnabled(bool(names))
-        form = panel(left, "Optional registered masks")
+        form = panel(left, "Registered masks")
         self.aux = []
         for label, default in (
             ("Active", "Infer from Poly"),
             ("Contacts", "Find spots"),
-            ("N-well", "None"),
+            ("N-well", "No mask"),
         ):
             field = combo([])
             field.addItem(default, "")
@@ -129,12 +156,23 @@ class ActiveDialog(QDialog):
                 field.addItem(n, n)
             self.aux.append(field)
             form.addRow(label, field)
-        self.same = QCheckBox("Already on identical pixel grids")
+        self.same = QCheckBox("Identical grids")
         self.same.setToolTip(
             "Explicitly ignore saved alignments for same-size, pre-registered masks"
         )
         form.addRow(self.same)
         form = panel(left, "Detection")
+        self.adaptive = QCheckBox("Local thresholds")
+        self.adaptive.setChecked(True)
+        self.adaptive.setToolTip(
+            "Estimate local intensity levels where a fixed cutoff is not set. "
+            "Clear for the conventional threshold method."
+        )
+        form.addRow(self.adaptive)
+        self.use_model = QCheckBox("Use local model")
+        self.use_model.setToolTip("Apply the saved project model to this new scan.")
+        form.addRow(self.use_model)
+        self.model_button = button(fixed, "Local model…", self.open_model)
         self.pitch = number(4, 128, 22)
         self.pitch.setToolTip("Distance from a Poly line to each comparison flank")
         form.addRow("Flank offset (px)", self.pitch)
@@ -174,18 +212,25 @@ class ActiveDialog(QDialog):
         button(row, "Zoom to selection", self.zoom)
         self.toggles = {}
         row = controls(middle)
-        for k, rgb in detector.COLORS.items():
+        for i, (k, rgb) in enumerate(detector.COLORS.items()):
+            if i == 4:
+                row = controls(middle)
             box = QCheckBox(
-                {"transistors": "Gates", "contacts": "Spots / contacts"}.get(k, k.title())
+                {"transistors": "Gates", "contacts": "Contacts"}.get(k, k.title())
             )
             color = QColor(*rgb).name()
             box.setStyleSheet(
                 "QCheckBox {border-bottom: 3px solid " + color + "; padding-bottom: 3px}"
             )
-            box.setChecked(True)
+            box.setChecked(k not in ("merged", "rejected"))
             row.addWidget(box)
             self.toggles[k] = box
             box.toggled.connect(self.draw)
+        self.centerline = QCheckBox("Centerline")
+        self.centerline.setToolTip("Show measured Poly centerlines for the selected item.")
+        self.centerline.setChecked(True)
+        row.addWidget(self.centerline)
+        self.centerline.toggled.connect(self.mark)
         self.view = SourceView()
         self.view.setStyleSheet("background: #151c26")
         self.view.pointPicked.connect(self.pick)
@@ -194,33 +239,42 @@ class ActiveDialog(QDialog):
             "Select a Poly region or a finished family. Results stay in the project."
         )
         self.caption.setWordWrap(True)
+        self.caption.setTextFormat(Qt.TextFormat.PlainText)
         middle.addWidget(self.caption)
         self.warning = QLabel()
+        self.warning.setTextFormat(Qt.TextFormat.PlainText)
         self.warning.setWordWrap(True)
         middle.addWidget(self.warning)
         review = QWidget()
         split.addWidget(review)
         right = QVBoxLayout(review)
-        right.addWidget(QLabel("Image candidates"))
-        self.filter = combo(["All", "Transistor", "Active", "Well"])
+        self.results = QLabel("Image candidates")
+        right.addWidget(self.results)
+        self.filter = combo(["All", "Transistor", "Active", "Well", *DIAGNOSTICS])
         right.addWidget(self.filter)
+        self.reason = combo([])
+        self.reason.hide()
+        right.addWidget(self.reason)
+        self.displayed = []
         self.items = QListWidget()
-        right.addWidget(self.items, 2)
+        right.addWidget(self.items, 1)
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
-        right.addWidget(self.details, 1)
-        right.addWidget(QLabel("Research evidence"))
+        right.addWidget(self.details, 2)
+        self.evidence = QWidget()
+        evidence = QVBoxLayout(self.evidence)
+        evidence.setContentsMargins(0, 0, 0, 0)
+        evidence.addWidget(QLabel("Research evidence"))
         self.status = combo(["candidate", "confirmed", "rejected"])
         self.note = QLineEdit()
         self.note.setPlaceholderText("Note required for a decision")
-        right.addWidget(self.status)
-        right.addWidget(self.note)
-        self.save_button = button(right, "Save selected evidence", self.save)
-        hint = QLabel(
-            "Bank A and B have no assigned pins. This review leaves the netlist unchanged."
-        )
-        hint.setWordWrap(True)
-        right.addWidget(hint)
+        evidence.addWidget(self.status)
+        evidence.addWidget(self.note)
+        self.save_button = button(evidence, "Save selected evidence", self.save)
+        right.addWidget(self.evidence)
+        self.hint = QLabel()
+        self.hint.setWordWrap(True)
+        right.addWidget(self.hint)
         split.setSizes([290, 635, 295])
         split.setStretchFactor(1, 1)
 
@@ -228,6 +282,7 @@ class ActiveDialog(QDialog):
         self.family.currentIndexChanged.connect(self.source)
         self.poly.currentIndexChanged.connect(self.set_region)
         self.filter.currentIndexChanged.connect(self.populate)
+        self.reason.currentIndexChanged.connect(self.populate)
         self.items.currentRowChanged.connect(self.select)
         self.jobs.currentIndexChanged.connect(self.changed)
         self.index.valueChanged.connect(self.changed)
@@ -237,6 +292,11 @@ class ActiveDialog(QDialog):
         if names:
             self.set_region()
         self.reload(key)
+
+    def open_model(self):
+        dialog = TrainingDialog(self, self.project)
+        dialog.exec()
+        dialog.deleteLater()
 
     def set_region(self):
         if not self.poly.currentText():
@@ -281,6 +341,8 @@ class ActiveDialog(QDialog):
             well_polarity=signs[3],
             poly_level=levels[0],
             active_level=levels[1],
+            adaptive=self.adaptive.isChecked(),
+            use_model=self.use_model.isChecked(),
         )
         self.reload(job["job_id"])
 
@@ -304,7 +366,12 @@ class ActiveDialog(QDialog):
         self.timer.stop()
         self.view.scene().clear()
         self.view.roi = None
-        self.items.clear()
+        self.caption.setToolTip("")
+        self.reason.blockSignals(True)
+        self.reason.clear()
+        self.reason.blockSignals(False)
+        self.results.setText("Image candidates")
+        self.populate()
         self.select()
         self.warning.clear()
         self.multilayer_button.setEnabled(False)
@@ -348,13 +415,36 @@ class ActiveDialog(QDialog):
         r = self.report
         n = r["counts"]
         od, poly = r["active_threshold"], r["poly_detection"]
+        counts = r.get("rejection_counts", {})
+        self.reason.blockSignals(True)
+        self.reason.clear()
+        self.reason.addItem("All reasons", "")
+        for name, count in sorted(counts.items()):
+            self.reason.addItem(f"{name.replace('_', ' ')}  ·  {count}", name)
+        self.reason.blockSignals(False)
+        for name, toggle in self.toggles.items():
+            toggle.setEnabled(name in self.maps)
+        self.caption.setToolTip(model_details(r["model_summary"]) if r.get("model_summary") else "")
+        level = od.get("level")
+        if od.get("local_range"):
+            low, high = od["local_range"]
+            level = f"local {low:.2f}–{high:.2f}"
+        elif level is None:
+            level = "unavailable"
         self.caption.setText(
             f"{r['layer']}  {r['bits']}-bit   ·   {r['roi']}   ·   {n['active']} OD   ·   "
             f"{n['transistors']} transistor candidates   ·   {n['wells']} wells\n"
-            f"OD {r['active_method']}  ·  {od['polarity']} at {od['level']}  ·  "
-            f"Poly {poly['polarity']} ({poly['method']})   ·   {r['contact_source']}"
+            f"OD {r['active_method']}  ·  {od['polarity']} at {level}  ·  "
+            f"Poly {poly['polarity']} ({poly['method']})   ·   {r['contact_source']}\n"
+            f"{len(r.get('finger_groups', []))} groups  ·  {len(r.get('merged_regions', []))} possible merges"
+            f"  ·  {sum(counts.values())} rejected  ·  Wells: {r.get('well_method', 'unspecified')}"
+            + ("  ·  Local model" if r.get("model_summary") else "")
         )
-        self.warning.setText("  ".join(r["warnings"]))
+        messages = list(r["warnings"])
+        if r.get("rejections_truncated"):
+            messages.insert(0, "Only the first rejected entries are listed. Counts cover all entries.")
+        self.warning.setText("  ".join(messages))
+        self.warning.setToolTip(self.warning.text())
 
     def fit(self):
         if self.report:
@@ -381,7 +471,7 @@ class ActiveDialog(QDialog):
             return
         plane = "field" if self.base.currentIndex() % 2 else "gray"
         visible = (
-            [k for k, c in self.toggles.items() if c.isChecked()]
+            [k for k, c in self.toggles.items() if c.isChecked() and k in self.maps]
             if self.base.currentIndex() < 2
             else []
         )
@@ -400,25 +490,54 @@ class ActiveDialog(QDialog):
     def current(self):
         item = self.items.currentItem()
         return (
-            self.report["candidates"][item.data(Qt.ItemDataRole.UserRole)]
+            self.displayed[item.data(Qt.ItemDataRole.UserRole)]
             if self.report and item
             else None
         )
 
     def populate(self, *_):
         self.items.clear()
+        self.displayed = []
+        category = self.filter.currentText()
+        source = DIAGNOSTICS.get(category)
+        self.reason.setVisible(source == "rejections")
+        self.evidence.setVisible(not source)
+        self.hint.setText(
+            "Read-only image diagnostics. This selection cannot be saved as a transistor."
+            if source else
+            "Scores describe image evidence only. Banks A and B have no assigned pins. "
+            "Review leaves the netlist unchanged."
+        )
         if not self.report:
             return
-        kind = self.filter.currentText().lower()
-        for i, c in enumerate(self.report["candidates"]):
-            if kind != "all" and kind != c["kind"]:
-                continue
-            review = c["review"]
-            suffix = " · " + review["status"] if review else ""
-            x, y = c["center"]
-            item = QListWidgetItem(f"{c['id']}  {c['kind']}  {x:.0f}, {y:.0f}{suffix}")
+        if source:
+            selected = self.reason.currentData() if source == "rejections" else ""
+            self.displayed = [
+                diagnostic_item(c, source)
+                for c in self.report.get(source, [])
+                if not selected or c.get("reason") == selected
+            ]
+        else:
+            self.displayed = [
+                c for c in self.report["candidates"]
+                if category == "All" or c["kind"] == category.lower()
+            ]
+        self.results.setText(f"{category if source else 'Image candidates'}  ·  {len(self.displayed)}")
+        for i, c in enumerate(self.displayed):
+            if source == "finger_groups":
+                label = f"{len(c['members'])} fingers  ·  {c['axis']}"
+            elif source:
+                label = c["reason"].replace("_", " ")
+            else:
+                x, y = c["center"]
+                label = f"{c['kind']}  {x:.0f}, {y:.0f}"
+                if c.get("confidence") is not None:
+                    label += f"  ·  {c['confidence']:.0%}"
+                if c.get("review"):
+                    label += "  ·  " + c["review"]["status"]
+            item = QListWidgetItem(f"{c['id']}  {label}")
             item.setData(Qt.ItemDataRole.UserRole, i)
-            item.setToolTip(str(c["box"]))
+            item.setToolTip("\n".join([label, f"Box  {c['box']}", *optical_scores(c)]))
             self.items.addItem(item)
         if self.items.count():
             self.items.setCurrentRow(0)
@@ -428,14 +547,14 @@ class ActiveDialog(QDialog):
     def pick(self, x, y):
         choices = []
         for i in range(self.items.count()):
-            c = self.report["candidates"][self.items.item(i).data(Qt.ItemDataRole.UserRole)]
+            c = self.displayed[i]
             a, b, w, h = c["box"]
             if (
                 a <= x < a + w
                 and b <= y < b + h
                 and cv2.pointPolygonTest(np.array(c["outline"], np.float32), (x, y), False) >= 0
             ):
-                choices.append((c["kind"] != "transistor", c["area_px"], i))
+                choices.append((c.get("kind") != "transistor", c["area_px"], i))
         if choices:
             self.items.setCurrentRow(min(choices)[2])
 
@@ -451,25 +570,61 @@ class ActiveDialog(QDialog):
             pen.setCosmetic(True)
             item = self.view.scene().addPolygon(contour, pen)
             item.setData(0, "landmark")
-        if c["kind"] == "transistor":
+        if self.centerline.isChecked():
+            lines = [c.get("centerline", [])]
+            if c.get("diagnostic") == "finger_groups":
+                members = set(c["members"])
+                lines = [d.get("centerline", []) for d in self.report["candidates"] if d["id"] in members]
+            for points in lines:
+                if len(points) < 2:
+                    continue
+                path = QPainterPath(QPointF(points[0][0] - x, points[0][1] - y))
+                for u, v in points[1:]:
+                    path.lineTo(u - x, v - y)
+                for color, width in (("#152131", 4), ("#62f3da", 2)):
+                    pen = QPen(QColor(color), width)
+                    pen.setCosmetic(True)
+                    self.view.scene().addPath(path, pen).setData(0, "landmark")
+        if c.get("kind") == "transistor" and "diagnostic" not in c:
             for k, label in (("bank_a", "A"), ("bank_b", "B")):
                 self.view.mark(c[k]["point"], label, True)
-        else:
+        elif "diagnostic" not in c:
             self.view.mark(c["center"], c["id"])
 
     def select(self, *_):
         self.mark()
         c = self.current()
-        self.save_button.setEnabled(bool(c and not self.report["stale"]))
+        self.save_button.setEnabled(bool(c and "diagnostic" not in c and not self.report["stale"]))
         self.details.clear()
         self.note.clear()
         self.status.setCurrentIndex(0)
         if not c:
             return
-        if c["review"]:
+        if c.get("diagnostic"):
+            lines = [f"{c['id']}  ·  {c.get('axis') or 'region'}", f"Box  {c['box']}"]
+            if c["diagnostic"] == "finger_groups":
+                lines.append("Members  " + ", ".join(c["members"]))
+                lines.append("Parallel image geometry. Common wiring is unverified.")
+            else:
+                lines.append("Reason  " + c["reason"].replace("_", " "))
+                lines.extend(optical_scores(c))
+                for name, value in (c.get("metrics") or {}).items():
+                    lines.append(f"{name.replace('_', ' ')}  {value}")
+                if c["diagnostic"] == "merged_regions":
+                    if "parts" in c:
+                        lines.append(f"{c['parts']} cores after erosion by {c['erosion_px']} px")
+                    lines.append("A shared region can be intentional. The mask remains intact.")
+            self.details.setPlainText("\n".join(lines))
+            return
+        if c.get("review"):
             self.note.setText(c["review"]["note"])
             self.status.setCurrentText(c["review"]["status"])
         lines = [f"{c['id']}   ·   {c['area_px']} px²", f"Box  {c['box']}"]
+        lines.extend(optical_scores(c))
+        if c.get("possible_merge"):
+            lines.append("Narrow bridge detected. Inspect Merged regions.")
+        if c.get("inferred"):
+            lines.append("Inferred from background. Material is unverified.")
         if c["kind"] == "transistor":
             lines.extend(
                 [
@@ -488,7 +643,7 @@ class ActiveDialog(QDialog):
 
     def save(self):
         c = self.current()
-        if not c:
+        if not c or "diagnostic" in c or self.report["stale"]:
             return
         r = self.report
         scan.review(
@@ -538,7 +693,12 @@ class ActiveDialog(QDialog):
         if not path:
             return
         if path.lower().endswith(".png"):
-            Path(path).write_bytes(png_bytes(detector.overlay(self.maps)))
+            plane = "field" if self.base.currentIndex() % 2 else "gray"
+            visible = [
+                k for k, c in self.toggles.items()
+                if self.base.currentIndex() < 2 and c.isChecked() and k in self.maps
+            ]
+            Path(path).write_bytes(png_bytes(detector.overlay(self.maps, visible, plane)))
         elif path.lower().endswith(".npz"):
             np.savez_compressed(path, report=json.dumps(r, allow_nan=False), **self.maps)
         else:
